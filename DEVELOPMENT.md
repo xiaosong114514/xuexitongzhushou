@@ -179,16 +179,47 @@ https://github.com/xiaosong114514/xuexitongzhushou   （私有）
 | 标签 | `v2.39.3` |
 | 跟踪文件 | 48 个 |
 
-### 日常流程
+### 接力开发（不用分支）
+
+**约定：一次只有一个人在改，改完立刻推，交接写在 [HANDOFF.md](HANDOFF.md)。**
+
+不开 feature 分支、不写 PR —— 两个人轮着来，谁拿到"接力棒"谁改，
+改完推上去、在 HANDOFF.md 写清下一步，再交给对方。
+
+**开工（拿到接力棒）**
 
 ```bash
-git pull --rebase             # 1. 开工先同步
-# 2. 改代码（chaoxing-auto.user.js / config / mock 里的测试）
-node build.js                 # 3. 构建
-node mock/run-all.js          #    31 个套件 909 项，必须全绿
-git add -A && git commit      # 4. 提交
-git push                      # 5. 推送
-git tag -a v2.40.0 -m "…"     # 6. 发版时打标签
+git pull --rebase          # 必须！先和远端对齐
+node mock/run-all.js       # 确认基线是绿的再动手
+```
+
+**收工（交出接力棒）**
+
+```bash
+node build.js              # 构建
+node mock/run-all.js       # 31 个套件 909 项，必须全绿
+git add -A && git commit   # 提交（信息按下面的规范写）
+git push                   # 立刻推，别攒着
+```
+
+然后在 `HANDOFF.md` 里更新三件事：**我改了什么 / 下一步做什么 / 有没有坑**。
+
+**三条铁律**
+
+| 铁律 | 原因 |
+|---|---|
+| **不许强推**（`push -f`） | 会把对方的历史弄断，他推不上去（已经踩过一次） |
+| **改完立刻推** | 攒着不推，对方 pull 不到，接力就断了 |
+| **动手前先 pull** | 否则你一推就是 `non-fast-forward` |
+
+> 万一还是撞了（两人同时改）：
+> `git pull --rebase` → 解冲突 → `git rebase --continue` → 再推。
+> **解不了别强推**，先把冲突文件发给对方。
+
+发版时打标签：
+
+```bash
+git tag -a v2.40.0 -m "v2.40.0 一句话说明"
 git push --tags
 ```
 
