@@ -44,3 +44,16 @@ node_modules/
 *.log
 Thumbs.db
 desktop.ini
+
+# ---- 媒体文件一律不进仓库 ----
+# 截图、录屏、表情包都不该进代码仓库（曾误上传过 6 MB 的 GIF）
+*.gif
+*.GIF
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.bmp
+*.mp4
+*.mov
+*.avi
