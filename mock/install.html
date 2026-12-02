@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>学习通助手 · 一键安装/更新</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Microsoft YaHei", -apple-system, sans-serif;
+    max-width: 820px; margin: 0 auto; padding: 40px 24px;
+    line-height: 1.75; color: #1a1a1a; background: #f7f8fa;
+  }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  .sub { color: #666; font-size: 14px; margin-bottom: 28px; }
+  .card {
+    background: #fff; border-radius: 10px; padding: 22px 26px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.06); margin-bottom: 18px;
+    border: 1px solid #e8eaed;
+  }
+  .card h2 { font-size: 16px; margin: 0 0 14px; display: flex;
+             align-items: center; gap: 8px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 10px;
+           background: #e8f0fe; color: #1a73e8; font-weight: 500; }
+  .badge.green { background: #e6f4ea; color: #137333; }
+  .badge.orange { background: #fef7e0; color: #b06000; }
+  .file-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 0; border-bottom: 1px solid #f0f0f0; gap: 16px;
+  }
+  .file-row:last-child { border-bottom: none; }
+  .file-info { flex: 1; min-width: 0; }
+  .file-name { font-weight: 600; font-size: 14px; }
+  .file-desc { font-size: 12.5px; color: #5f6368; margin-top: 2px; }
+  .file-meta { font-size: 11.5px; color: #80868b; margin-top: 4px;
+               font-family: Consolas, monospace; }
+  .btn {
+    display: inline-block; background: #1a73e8; color: #fff;
+    padding: 9px 20px; border-radius: 6px; text-decoration: none;
+    font-size: 13.5px; font-weight: 500; white-space: nowrap;
+    border: none; cursor: pointer;
+  }
+  .btn:hover { background: #1765cc; }
+  .btn.secondary { background: #f1f3f4; color: #3c4043; }
+  .btn.secondary:hover { background: #e8eaed; }
+  .note {
+    background: #fef7e0; border-left: 4px solid #f9ab00;
+    padding: 13px 17px; border-radius: 5px; font-size: 13.5px;
+    color: #5f4b00; margin: 16px 0;
+  }
+  .note.danger { background: #fce8e6; border-left-color: #d93025; color: #7a1c14; }
+  .note.info { background: #e8f0fe; border-left-color: #1a73e8; color: #174ea6; }
+  code { background: #f1f3f4; padding: 2px 6px; border-radius: 3px;
+         font-family: Consolas, monospace; font-size: 12.5px; }
+  ol { padding-left: 22px; margin: 10px 0; }
+  ol li { margin-bottom: 7px; font-size: 14px; }
+  .status { font-size: 12.5px; color: #5f6368; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<h1>学习通助手 · 一键安装</h1>
+<div class="sub">本地安装服务 · <span id="host"></span></div>
+
+<div class="note info">
+  <strong>安装方法：</strong>点右边的「安装 / 更新」按钮，
+  ScriptCat 会弹出确认页，点<b>「安装」</b>或<b>「更新」</b>即可。
+  <br>安装后<b>刷新学习通页面</b>生效。
+</div>
+
+<div class="card">
+  <h2>主程序 <span class="badge green">安装这个</span></h2>
+  <div class="file-row">
+    <div class="file-info">
+      <div class="file-name">学习通自动化助手</div>
+      <div class="file-desc">视频任务点 + AI 答题 + 自动翻页 + 弹题处理。单文件，配置已内联。</div>
+      <div class="file-meta" id="meta-main">读取中…</div>
+    </div>
+    <a class="btn" id="btn-main" href="/chaoxing-auto.install.user.js">安装 / 更新</a>
+  </div>
+</div>
+
+<div class="note danger">
+  <strong>不需要其他调试脚本了。</strong>
+  排查阶段用到的工具已全部移除；主程序现在自带诊断，
+  抓不到题目或播放器时会直接把现场信息显示在面板上。
+</div>
+
+<div class="card">
+  <h2>使用步骤</h2>
+  <ol>
+    <li>点上面的「安装 / 更新」装上<b>主程序</b></li>
+    <li>确认 ScriptCat 里该脚本的开关是<b>打开</b>状态</li>
+    <li>打开学习通任意课程页，<b>刷新一次</b></li>
+    <li>页面右上角出现「🎓 学习通助手」面板</li>
+    <li>在面板里填入 DeepSeek API Key → 点「保存」</li>
+    <li>点「🔌 测试 API」，显示「API 连通正常 ✓」即成功</li>
+  </ol>
+  <div class="status">
+    配置文件改动后需重新运行 <code>node build.js</code>，再回本页点「安装 / 更新」。
+  </div>
+</div>
+
+<script>
+document.getElementById('host').textContent = location.origin;
+
+// 读取各脚本的版本，显示出来，便于确认装的是不是最新
+function loadMeta(path, elId) {
+  fetch(path, { cache: 'no-store' })
+    .then(r => r.text())
+    .then(t => {
+      const name = (t.match(/@name\s+(.+)/) || [])[1] || '?';
+      const ver = (t.match(/@version\s+(.+)/) || [])[1] || '?';
+      const size = (t.length / 1024).toFixed(1);
+      document.getElementById(elId).textContent =
+        '版本 ' + ver.trim() + ' · ' + size + ' KB · ' + name.trim();
+    })
+    .catch(e => {
+      document.getElementById(elId).textContent = '读取失败: ' + e.message;
+    });
+}
+loadMeta('/chaoxing-auto.install.user.js', 'meta-main');
+</script>
+
+</body>
+</html>

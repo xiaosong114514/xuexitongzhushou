@@ -1,0 +1,13 @@
+# 换行统一为 LF（仓库与工作区都保持 LF，避免 Windows 上反复改写）
+# 说明：本项目所有文件都是 UTF-8 + LF，跨平台协作用 LF 最稳。
+* text=auto eol=lf
+
+*.js   text eol=lf
+*.md   text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+
+# 明确二进制，别做换行转换
+*.png  binary
+*.jpg  binary
+*.zip  binary

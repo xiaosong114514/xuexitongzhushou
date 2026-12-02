@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>模拟学习通 · 视频播放页</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; }
+  .header { background: #2c3e50; color: #fff; padding: 12px 20px; }
+  .wrap { max-width: 900px; margin: 20px auto; background: #fff; padding: 20px;
+          border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+  #video_box { background: #000; position: relative; }
+  video { width: 100%; display: block; max-height: 420px; background: #000; }
+  .vjs-big-play-button {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    width: 80px; height: 80px; border-radius: 50%; background: rgba(255,255,255,.85);
+    border: none; font-size: 30px; cursor: pointer; color: #333;
+  }
+  .taskProgress { margin-top: 12px; color: #666; font-size: 14px; }
+  .prev_next { margin-top: 20px; display: flex; gap: 10px; }
+  .prev_next a {
+    padding: 8px 18px; background: #3b6ef0; color: #fff; text-decoration: none;
+    border-radius: 4px; font-size: 14px;
+  }
+  .prev_next a.disabled { background: #ccc; pointer-events: none; }
+  .note { background: #fff8e1; border-left: 4px solid #ffc107; padding: 10px 14px;
+          margin-top: 16px; font-size: 13px; color: #795548; }
+</style>
+</head>
+<body>
+
+<div class="header">模拟学习通 · 第 3 章 数据结构基础 · 3.2 二叉树的遍历</div>
+
+<div class="wrap">
+  <h3>3.2 二叉树的遍历</h3>
+
+  <div id="video_box">
+    <!-- 用一个可控的假 video 元素模拟播放器 -->
+    <video id="video_html5_api" controls muted></video>
+    <button class="vjs-big-play-button" id="playMask">▶</button>
+  </div>
+
+  <div class="taskProgress">任务点进度：<span id="prog">已完成 1/5</span></div>
+
+  <div class="prev_next">
+    <a href="#" class="prev disabled">上一节</a>
+    <a href="quiz-mock.html" id="prevNextFocusNext" class="next">下一节</a>
+  </div>
+
+  <div class="note">
+    这是<strong>模拟页面</strong>，用于验证脚本逻辑，不是真实学习通。<br>
+    真实使用时请把油猴脚本的匹配规则改为学习通域名。
+  </div>
+</div>
+
+<script>
+// ---- 用 canvas 生成一段可播放的视频流，方便本地测试播放控制 ----
+(function () {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640; canvas.height = 360;
+  const ctx = canvas.getContext('2d');
+  let frame = 0;
+  setInterval(() => {
+    ctx.fillStyle = '#1a2b3c';
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = '#4fc3f7';
+    ctx.font = '28px sans-serif';
+    ctx.fillText('模拟课程视频', 200, 160);
+    ctx.font = '20px sans-serif';
+    ctx.fillStyle = '#aaa';
+    ctx.fillText('第 ' + (frame++) + ' 帧', 260, 210);
+  }, 100);
+
+  const stream = canvas.captureStream(10);
+  const video = document.getElementById('video_html5_api');
+  video.srcObject = stream;
+
+  // 让它有 duration：captureStream 没有时长，这里伪造一个供测试
+  Object.defineProperty(video, 'duration', { get: () => 600, configurable: true });
+
+  document.getElementById('playMask').addEventListener('click', () => {
+    video.play();
+    document.getElementById('playMask').style.display = 'none';
+  });
+
+  // 模拟任务点进度更新
+  let reported = 0;
+  setInterval(() => {
+    if (!video.paused && !video.ended) {
+      reported = Math.min(30, reported + 1);
+      document.getElementById('prog').textContent =
+        '已完成 1/5 （本次观看上报 ' + reported + ' 次）';
+    }
+  }, 1000);
+})();
+</script>
+
+</body>
+</html>

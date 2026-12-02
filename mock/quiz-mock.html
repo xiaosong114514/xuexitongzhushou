@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>模拟学习通 · 章节测验</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; }
+  .header { background: #2c3e50; color: #fff; padding: 12px 20px; }
+  .wrap { max-width: 900px; margin: 20px auto; background: #fff; padding: 20px;
+          border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+  .TiMu { border-bottom: 1px dashed #e0e0e0; padding: 16px 0; }
+  .Zy_TItle { font-weight: 600; margin-bottom: 10px; font-size: 15px; }
+  .Zy_TItle .fl { color: #3b6ef0; margin-right: 6px; }
+  .Zy_ulTop { list-style: none; padding: 0; margin: 0; }
+  .Zy_ulTop li {
+    padding: 8px 12px; margin: 6px 0; border: 1px solid #e0e0e0;
+    border-radius: 4px; cursor: pointer;
+  }
+  .Zy_ulTop li:hover { background: #f0f5ff; }
+  .Zy_ulTop li.cur { background: #e3ecff; border-color: #3b6ef0; }
+  .Zy_ulTop li .after { margin-left: 6px; }
+  .mark_letter { display: inline-block; width: 20px; font-weight: 600; }
+  textarea { width: 100%; min-height: 60px; padding: 8px; box-sizing: border-box;
+             border: 1px solid #ddd; border-radius: 4px; font-family: inherit; }
+  .ZY_sub { margin-top: 24px; text-align: center; }
+  .ZY_sub .btn {
+    background: #3b6ef0; color: #fff; border: none; padding: 10px 40px;
+    border-radius: 4px; font-size: 15px; cursor: pointer;
+  }
+  .achievement { margin-top: 16px; text-align: center; font-size: 18px;
+                 color: #e8605a; font-weight: 600; }
+  #popok { display: none; }
+  .layui-layer-btn0 {
+    background: #3b6ef0; color: #fff; border: none; padding: 8px 24px;
+    border-radius: 4px; cursor: pointer; margin-top: 10px;
+  }
+  .dialog { background: #fff; border: 1px solid #ddd; padding: 20px;
+            border-radius: 6px; margin-top: 16px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="header">模拟学习通 · 第 3 章 章节测验</div>
+
+<div class="wrap">
+  <h3>第 3 章 章节测验（共 5 题）</h3>
+
+  <!-- ============ 第 1 题：单选 ============ -->
+  <div class="TiMu" id="question1">
+    <div class="Zy_TItle">
+      <span class="fl">[单选题]</span>
+      <div class="clearfix">1. 在二叉树的先序遍历中，访问结点的顺序是（ ）</div>
+    </div>
+    <ul class="Zy_ulTop">
+      <li><span class="mark_letter">A</span><span class="after">左子树、根结点、右子树</span></li>
+      <li><span class="mark_letter">B</span><span class="after">根结点、左子树、右子树</span></li>
+      <li><span class="mark_letter">C</span><span class="after">左子树、右子树、根结点</span></li>
+      <li><span class="mark_letter">D</span><span class="after">右子树、根结点、左子树</span></li>
+    </ul>
+  </div>
+
+  <!-- ============ 第 2 题：多选 ============ -->
+  <div class="TiMu" id="question2">
+    <div class="Zy_TItle">
+      <span class="fl">[多选题]</span>
+      <div class="clearfix">2. 下列哪些属于二叉树的遍历方式？（ ）</div>
+    </div>
+    <ul class="Zy_ulTop">
+      <li><span class="mark_letter">A</span><span class="after">先序遍历</span></li>
+      <li><span class="mark_letter">B</span><span class="after">中序遍历</span></li>
+      <li><span class="mark_letter">C</span><span class="after">后序遍历</span></li>
+      <li><span class="mark_letter">D</span><span class="after">随机遍历</span></li>
+    </ul>
+  </div>
+
+  <!-- ============ 第 3 题：判断 ============ -->
+  <div class="TiMu" id="question3">
+    <div class="Zy_TItle">
+      <span class="fl">[判断题]</span>
+      <div class="clearfix">3. 二叉树的中序遍历结果一定是升序序列。</div>
+    </div>
+    <ul class="Zy_ulTop">
+      <li><span class="mark_letter">A</span><span class="after">对</span></li>
+      <li><span class="mark_letter">B</span><span class="after">错</span></li>
+    </ul>
+  </div>
+
+  <!-- ============ 第 4 题：填空 ============ -->
+  <div class="TiMu" id="question4">
+    <div class="Zy_TItle">
+      <span class="fl">[填空题]</span>
+      <div class="clearfix">4. 一棵深度为 k 的满二叉树共有 ______ 个结点。</div>
+    </div>
+    <input type="text" class="fillInput" placeholder="请填写答案">
+  </div>
+
+  <!-- ============ 第 5 题：简答 ============ -->
+  <div class="TiMu" id="question5">
+    <div class="Zy_TItle">
+      <span class="fl">[简答题]</span>
+      <div class="clearfix">5. 简述二叉搜索树查找操作的时间复杂度及其原因。</div>
+    </div>
+    <textarea class="fillInput" placeholder="请输入答案"></textarea>
+  </div>
+
+  <div class="ZY_sub">
+    <button class="btn" id="submitBtn">提交</button>
+  </div>
+
+  <div class="dialog" id="confirmDialog" style="display:none">
+    <p>确认提交本次测验吗？提交后不可修改。</p>
+    <button class="layui-layer-btn0" id="popok">确定</button>
+  </div>
+
+  <div class="achievement" id="score" style="display:none"></div>
+</div>
+
+<script>
+// ---- 选项点击交互（模拟学习通的作答行为）----
+document.querySelectorAll('.Zy_ulTop li').forEach(li => {
+  li.addEventListener('click', () => {
+    const parent = li.closest('.TiMu');
+    const isMulti = parent.querySelector('.fl').textContent.includes('多选');
+    if (!isMulti) {
+      parent.querySelectorAll('.Zy_ulTop li').forEach(x => x.classList.remove('cur'));
+    }
+    li.classList.toggle('cur');
+  });
+});
+
+// ---- 提交逻辑 ----
+let submitted = false;
+document.getElementById('submitBtn').addEventListener('click', () => {
+  document.getElementById('confirmDialog').style.display = 'block';
+});
+
+document.getElementById('popok').addEventListener('click', () => {
+  document.getElementById('confirmDialog').style.display = 'none';
+  submitted = true;
+
+  // 统计作答情况，模拟打分
+  const answerKey = { 1: 'B', 2: 'ABC', 3: 'B', 4: '2^k-1', 5: null };
+  let correct = 0;
+
+  document.querySelectorAll('.TiMu').forEach((item, idx) => {
+    const n = idx + 1;
+    const key = answerKey[n];
+    if (key === null) { correct++; return; }   // 简答按对处理
+
+    if (n === 4) {
+      const v = (item.querySelector('input').value || '').replace(/\s/g, '');
+      if (v === '2^k-1' || v === '2^k - 1') correct++;
+    } else {
+      const picked = Array.from(item.querySelectorAll('.Zy_ulTop li.cur'))
+        .map(li => li.querySelector('.mark_letter').textContent).sort().join('');
+      if (picked === key) correct++;
+    }
+  });
+
+  const scoreEl = document.getElementById('score');
+  scoreEl.style.display = 'block';
+  scoreEl.textContent = '本次得分：' + Math.round(correct / 5 * 100) + ' 分';
+
+  // 记录到 localStorage，供测试脚本读取
+  const record = {
+    submitted: true,
+    correct: correct,
+    total: 5,
+    answers: Array.from(document.querySelectorAll('.TiMu')).map(item => {
+      const picked = Array.from(item.querySelectorAll('.Zy_ulTop li.cur'))
+        .map(li => li.querySelector('.mark_letter').textContent).join('');
+      const input = item.querySelector('input, textarea');
+      return picked || (input ? input.value : '');
+    }),
+    time: new Date().toISOString(),
+  };
+  localStorage.setItem('mockQuizResult', JSON.stringify(record));
+  window.__MOCK_RESULT__ = record;
+});
+</script>
+
+</body>
+</html>

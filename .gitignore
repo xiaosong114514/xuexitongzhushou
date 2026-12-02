@@ -1,0 +1,46 @@
+# ============================================================================
+# 这是一个"杂物间"目录：根目录还有 150+ 个和本项目无关的文件。
+# 所以策略是【默认忽略一切】，只显式放行本项目的文件。
+# ============================================================================
+
+# 默认忽略全部
+*
+
+# ---- 项目文件（放行）----
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/CHANGELOG.md
+!/DEVELOPMENT.md
+!/build.js
+!/save-version.js
+!/chaoxing-auto.user.js
+!/chaoxing-auto.config.js
+
+# 根目录的 .js 全部视为项目文件（目前根目录只有本项目的 5 个 .js）
+# 这样协作者新增脚本不会被误忽略；构建产物在下面单独再排掉
+!/*.js
+
+# 新增【目录】或其它扩展名的文件时，记得在下面加一行放行，例如：
+#   !/docs/
+#   !/docs/**
+#   !/scripts/
+
+# ---- 测试 / 本地服务 ----
+!/mock/
+!/mock/*.js
+!/mock/*.html
+
+# ---- 生成物，不跟踪 ----
+# 构建产物：由 `node build.js` 生成，改了源码重新构建即可
+/chaoxing-auto.install.user.js
+# 版本归档：由 `node save-version.js` 生成，git 的 commit/tag 已经能回退
+/versions/
+# 测试截图
+/mock/*.png
+
+# ---- 本地环境 ----
+node_modules/
+*.log
+Thumbs.db
+desktop.ini

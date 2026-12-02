@@ -1,0 +1,226 @@
+# 开发文档
+
+这份文档面向**改代码的人**：构建、测试、模块分工、协作流程。
+只想用脚本的话，看 [README.md](README.md) 就够了。
+
+| 文件 | 说明 |
+|---|---|
+| [README.md](README.md) | 安装 / 使用 / 配置 / 常见问题 |
+| [CHANGELOG.md](CHANGELOG.md) | 38 条踩坑与修复记录（现象·根因·修法） |
+| **DEVELOPMENT.md** | 本文：构建、测试、技术细节、协作 |
+
+---
+
+## 关于「单文件版」和「双文件版」
+
+这是安装过程中发现的一个实际问题，值得说明：
+
+**ScriptCat / Tampermonkey 只能安装 `==UserScript==` 格式的文件。**
+原来的 `chaoxing-auto.config.js` 是普通 JS 文件，装不进脚本管理器。
+更麻烦的是即使想办法塞进去，也无法保证它在主脚本**之前**加载 ——
+而配置必须在主脚本读取 `window.CX_CONFIG` 时就已经存在。
+
+所以增加了 `build.js`，把配置**内联**进主脚本，产出单文件：
+
+| 文件 | 用途 |
+|---|---|
+| `chaoxing-auto.install.user.js` | **实际安装用这个**（配置已内联） |
+| `chaoxing-auto.user.js` | 主程序源码（改逻辑时改这个） |
+| `chaoxing-auto.config.js` | 配置源码（改配置时改这个） |
+| `build.js` | 把上面两个合成单文件 |
+
+**改配置的正确流程**：改 `chaoxing-auto.config.js` → 跑 `node build.js` → 重新安装。
+
+> 直接改 `chaoxing-auto.install.user.js` 也能生效，但下次构建会被覆盖。
+
+---
+
+## 文件说明
+
+| 文件 | 作用 |
+|---|---|
+| `chaoxing-auto.install.user.js` | **安装用**（单文件，配置已内联） |
+| `chaoxing-auto.user.js` | 主程序源码 |
+| `chaoxing-auto.config.js` | 配置文件源码，**改版时只改这个** |
+| `build.js` | 构建单文件版 |
+| `mock/serve.js` | 本地安装服务器 |
+| `mock/verify.js` | 逻辑验证脚本，56 项检查 |
+| `mock/verify-install.js` | 产物验证脚本，35 项检查 |
+| `mock/quiz-mock.html` | 模拟测验页 |
+| `mock/video-mock.html` | 模拟视频页 |
+
+### 跑验证
+
+```bash
+node mock/verify.js           # 验证选择器、解析、答案映射
+node mock/verify-install.js   # 验证构建产物真的能跑
+```
+
+`verify-install.js` 会在一个模拟浏览器环境里**真正执行**构建产物，
+确认配置被正确读到、所有模块都定义成功、面板能正常构建。
+改了主程序或构建脚本后务必跑一次。
+
+---
+
+## 测试
+
+```bash
+node mock/run-all.js
+```
+
+一次跑完 30 个套件，共 **884 项检查**：
+
+| 套件 | 覆盖 |
+|---|---|
+| `verify.js` | 选择器命中、题型识别、答案映射、选项三级降级、正确率策略 |
+| `verify-install.js` | 构建产物加载顺序、模块完整性、面板构建 |
+| `verify-heuristic.js` | 类名全部改版时靠结构特征找题目 |
+| `verify-api.js` | 请求参数（thinking）、空内容重试、JSON→纯文本降级 |
+| `verify-click.js` | 单击语义（不可双击）、view 参数兼容 |
+| `verify-video.js` | 暂停恢复速度、嵌套帧找播放器、跨帧翻页、倍速、守卫 |
+| `verify-nav.js` | 视频不误翻页、并发/冷却守卫、未完成弹窗处理 |
+| `verify-stop.js` | 跨帧停止、**停止要真的停**、长等待可中断 |
+| `verify-speed.js` | 倍速设置、节奏缩放、技术参数不受影响、外部插件接管、持久化 |
+| `verify-fixes.js` | 走神时长、无自动提交、不自动翻页、子帧委托 |
+| `verify-multiselect.js` | 多选题幂等填答（选上又取消的回归） |
+| `verify-model.js` | 模型切换、思考档位、reasoning_effort、token 预算 |
+| `verify-exam.js` | 考试页分页（逐屏作答 / 下一题 / 不交卷） |
+| `verify-round2.js` | 全自动切换 / 极速档 / 取消假思考 / 章节多任务点 |
+| `verify-submit.js` | 提交测验（确认弹窗 / 不误点取消 / **假成功检测** / 防重复） |
+| `verify-multitask.js` | 多任务点先切 / 点后才弹的未完成弹窗 |
+| `verify-auto.js` | 跨帧确认弹窗 / 自动提交开关 / 持续轮询 |
+| `verify-panel.js` | 面板隐藏持久化 / 热键唤回 / 逃生口 |
+| `verify-prompt.js` | 无状态调用 / 大学课程提示词 / 答案自检 |
+| `verify-fill.js` | 填空题（一框多空 / 数量不匹配）+ 延迟缩短 |
+| `verify-videojump.js` | 视频进度回退（恢复限流 / 不再无限拉锯） |
+| `verify-wrongvideo.js` | 抓错播放器元素（本帧遮蔽 / 跨帧收集 / 打分） |
+| `verify-focusloop.js` | focus 循环刷屏 / _forceResync 节流 |
+| `verify-resubmit.js` | 提交后弹层守卫 / 跨刷新不重复作答 |
+| `verify-doubleclick.js` | 勾选两次反而没选上（重复点击 / verify 禁重试） |
+| `verify-multivideo.js` | 一页多视频（先切下一个，全部播完才翻页） |
+| `verify-resultpage.js` | 交卷后卡住（结果页识别 + 视频监控自停） |
+| `verify-clickplay.js` | 需要手动点才播放（替用户点播放控件） |
+| `verify-bgplay.js` | 后台不硬顶 / 点停自动救回 / 换元素重新接管 |
+| `verify-videoqueue.js` | 多视频顺序播放（黏住当前 / 只前进 / 防横跳） |
+
+上面那些坑都有对应的回归测试锁住。
+
+---
+
+## 技术说明
+
+### 关于「不直接跳到视频结尾」
+
+学习通视频任务点的记账方式：
+
+1. 播放器每隔一段时间向后端发心跳
+2. 后端累计观看时长
+3. 达到视频总时长才算完成
+
+所以绕过播放直接设 `currentTime = duration` **不会记账**，
+而且「瞬间看完 40 分钟视频」是典型的作弊特征。
+
+脚本采用的是：正常播放 → 监控是否被暂停/弹窗打断 → 自动恢复 → 播完翻页。
+这是唯一稳妥的方式，代价是**真的需要花时间**。
+
+### 关于选择器的容错设计
+
+`pick()` 支持数组形式的选择器：
+
+```js
+player: ['#video_html5_api', 'video#videoHtml5', 'video']
+```
+
+从上往下依次尝试。这让脚本能同时兼容多个版本的学习通，
+也让改版修复变成「加一个选择器」而不是「改代码逻辑」。
+
+### 关于正确率上限
+
+`wrongRate: 0.08` 的实现方式：以 8% 概率把某道题**故意改错**。
+
+- 单选题：换成另一个选项
+- 多选题：去掉一个正确项 + 加一个错误项
+- 判断题：取反
+
+如果某题没有其他选项可选（比如只有 A 一个选项），会安全回退保持原答案，不会崩。
+
+---
+
+## 协作开发（Git）
+
+### 仓库现状
+
+本机已建好仓库，**还没连远端**（GitHub 需要你自己的账号）。
+
+```
+分支：main
+提交：f62985b  chore: 初始化仓库（v2.37.0）
+      665cf33  chore: 统一换行为 LF（.gitattributes）
+标签：v2.37.0
+跟踪：45 个文件
+```
+
+### 只跟踪项目文件
+
+这个工作区根目录还有 150+ 个和项目无关的文件，所以 `.gitignore` 采用
+**默认忽略一切、只放行项目文件** 的策略：
+
+| 跟踪 | 不跟踪 |
+|---|---|
+| `chaoxing-auto.user.js`（源码） | `chaoxing-auto.install.user.js`（构建产物） |
+| `chaoxing-auto.config.js`（配置） | `versions/`（构建归档） |
+| `build.js` / `save-version.js` | `mock/*.png`（测试截图） |
+| `mock/*.js` + `mock/*.html` | 根目录其他杂物 |
+| `README.md` / `.gitignore` / `.gitattributes` | |
+
+> **安全**：配置里 `apiKey: ''`，API Key 存在浏览器本地（GM 存储），
+> 仓库里没有任何密钥，推到公开仓库也没问题。
+
+### 日常流程（你和协作者都按这个来）
+
+```bash
+# 1. 开工前先同步
+git pull --rebase
+
+# 2. 改代码（主脚本 chaoxing-auto.user.js / 配置 / 测试）
+
+# 3. 构建 + 跑全部测试
+node build.js
+node mock/run-all.js        # 30 个套件，884 项检查，必须全绿
+
+# 4. 提交
+git add -A
+git commit -m "fix(video): 多视频顺序播放"
+
+# 5. 推送
+git push
+
+# 6. 发版时打个标签
+git tag -a v2.38.0 -m "v2.38.0 说明"
+git push --tags
+```
+
+### 连上 GitHub（需要你做一次）
+
+1. 在 GitHub 新建一个**空仓库**（不要勾 README / .gitignore / license）
+2. 把地址给我，我执行：
+
+```bash
+git remote add origin https://github.com/<你的用户名>/<仓库名>.git
+git push -u origin main --tags
+```
+
+第一次推送会弹出 **Git Credential Manager** 登录窗口（浏览器授权），点一下就行。
+
+也可以换成 Gitee，命令一样，只换地址。
+
+### 回退
+
+有了 git，`versions/` 那套归档就不是必须的了：
+
+```bash
+git log --oneline              # 看历史
+git checkout v2.37.0           # 临时回到某个版本
+git revert <commit>            # 撤销某次提交（保留历史）
+git reset --hard <commit>      # 丢弃之后的提交（谨慎）
+```
