@@ -148,22 +148,67 @@ player: ['#video_html5_api', 'video#videoHtml5', 'video']
 
 ## 协作开发（Git）
 
-### 仓库现状
-
-本机已建好仓库，**还没连远端**（GitHub 需要你自己的账号）。
+### 仓库
 
 ```
-分支：main
-提交：f62985b  chore: 初始化仓库（v2.37.0）
-      665cf33  chore: 统一换行为 LF（.gitattributes）
-标签：v2.37.0
-跟踪：45 个文件
+https://github.com/xiaosong114514/xuexitongzhushou   （私有）
+```
+
+| 项 | 值 |
+|---|---|
+| 分支 | `main`（唯一长期分支） |
+| 协作者 | `ruil114514` |
+| 标签 | `v2.39.3` |
+| 跟踪文件 | 48 个 |
+
+### 日常流程
+
+```bash
+git pull --rebase             # 1. 开工先同步
+# 2. 改代码（chaoxing-auto.user.js / config / mock 里的测试）
+node build.js                 # 3. 构建
+node mock/run-all.js          #    31 个套件 909 项，必须全绿
+git add -A && git commit      # 4. 提交
+git push                      # 5. 推送
+git tag -a v2.40.0 -m "…"     # 6. 发版时打标签
+git push --tags
+```
+
+### 提交信息规范
+
+统一用 **`类型(范围): 中文简述`**，一行说清"改了什么"，需要时再空一行写细节。
+
+| 类型 | 用途 | 例子 |
+|---|---|---|
+| `feat` | 新功能 | `feat(quiz): 一页多题按题号切分` |
+| `fix` | 修 bug | `fix(video): 多视频之间不再来回横跳` |
+| `perf` | 性能/速度 | `perf(ui): 选选项延迟从 400ms 降到 120ms` |
+| `docs` | 只改文档 | `docs: README 拆成用户/开发/踩坑三份` |
+| `test` | 只改测试 | `test(video): 补多视频顺序播放用例` |
+| `chore` | 构建/杂项 | `chore: 统一换行为 LF` |
+| `refactor` | 重构不改行为 | `refactor(api): 抽出 EffectiveMaxTokens` |
+
+**范围**常用：`quiz`（答题）/ `video`（视频）/ `nav`（翻页）/ `ui`（面板）/ `api`（DeepSeek）/ `install`（安装）。
+
+**写好一条提交信息的标准**：只看这一行就知道**哪个模块**、**改了什么行为**，
+不需要点进去看 diff。反面例子：`update`、`修改`、`fix bug`、`优化一下`。
+
+多行示例：
+
+```
+fix(video): 一页多个视频时不再来回横跳
+
+平台自动切换播放视频时，脚本原先"谁在播就盯谁"，
+导致在两个视频之间反复跳转，多次后被判操作异常。
+
+改为按文档顺序排队：认准一个死盯到播完，只向后推进，永不回头；
+并加切换节流（4 秒）与本页上限（8 次）。
 ```
 
 ### 只跟踪项目文件
 
-这个工作区根目录还有 150+ 个和项目无关的文件，所以 `.gitignore` 采用
-**默认忽略一切、只放行项目文件** 的策略：
+工作区根目录还有 150+ 个无关文件，所以 `.gitignore` 是
+**默认忽略一切、只放行项目文件**：
 
 | 跟踪 | 不跟踪 |
 |---|---|
@@ -171,56 +216,35 @@ player: ['#video_html5_api', 'video#videoHtml5', 'video']
 | `chaoxing-auto.config.js`（配置） | `versions/`（构建归档） |
 | `build.js` / `save-version.js` | `mock/*.png`（测试截图） |
 | `mock/*.js` + `mock/*.html` | 根目录其他杂物 |
-| `README.md` / `.gitignore` / `.gitattributes` | |
+| `README.md` / `DEVELOPMENT.md` / `CHANGELOG.md` | |
 
-> **安全**：配置里 `apiKey: ''`，API Key 存在浏览器本地（GM 存储），
-> 仓库里没有任何密钥，推到公开仓库也没问题。
+> 根目录的 `.js` 一律纳入（`!/*.js`），新增**子目录**时需要在 `.gitignore` 里加一行放行。
 
-### 日常流程（你和协作者都按这个来）
+> **安全**：配置里 `apiKey: ''`，API Key 只存在浏览器本地（GM 存储），
+> 仓库里没有任何密钥。
 
-```bash
-# 1. 开工前先同步
-git pull --rebase
-
-# 2. 改代码（主脚本 chaoxing-auto.user.js / 配置 / 测试）
-
-# 3. 构建 + 跑全部测试
-node build.js
-node mock/run-all.js        # 30 个套件，884 项检查，必须全绿
-
-# 4. 提交
-git add -A
-git commit -m "fix(video): 多视频顺序播放"
-
-# 5. 推送
-git push
-
-# 6. 发版时打个标签
-git tag -a v2.38.0 -m "v2.38.0 说明"
-git push --tags
-```
-
-### 连上 GitHub（需要你做一次）
-
-1. 在 GitHub 新建一个**空仓库**（不要勾 README / .gitignore / license）
-2. 把地址给我，我执行：
+### 回退与排错
 
 ```bash
-git remote add origin https://github.com/<你的用户名>/<仓库名>.git
-git push -u origin main --tags
+git log --oneline            # 看历史
+git show <commit> --stat     # 某次改了什么
+git checkout v2.39.3         # 临时回到某个版本（只读）
+git revert <commit>          # 撤销某次提交（保留历史，推荐）
+git reset --hard <commit>    # 丢弃之后的所有提交（谨慎，需强推）
 ```
 
-第一次推送会弹出 **Git Credential Manager** 登录窗口（浏览器授权），点一下就行。
+本机还留了一份 `versions/` 归档和 `versions/history-before-squash.bundle`，
+git 出问题时可以兜底恢复。
 
-也可以换成 Gitee，命令一样，只换地址。
+### 历史整理说明
 
-### 回退
+仓库最初的 7 个提交（初始化 → 合并协作者版 → 文档拆分）在 v2.39.3 时
+**压缩成了一个提交**，让历史从第一天起就清晰：
 
-有了 git，`versions/` 那套归档就不是必须的了：
-
-```bash
-git log --oneline              # 看历史
-git checkout v2.37.0           # 临时回到某个版本
-git revert <commit>            # 撤销某次提交（保留历史）
-git reset --hard <commit>      # 丢弃之后的提交（谨慎）
 ```
+494a392  学习通自动化助手 v2.39.3
+```
+
+> 如果你在压缩之前已经 clone 过，请重新 clone，或执行
+> `git fetch origin && git reset --hard origin/main`。
+> 之后的开发请**每个改动一个提交**，不要再攒成大块。
