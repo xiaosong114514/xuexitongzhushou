@@ -37,26 +37,44 @@
 
 ## 文件说明
 
+仓库里只有 **45 个文件**，分成四类：脚本本体、构建、测试、文档。
+
+### 脚本本体与构建
+
 | 文件 | 作用 |
 |---|---|
-| `chaoxing-auto.install.user.js` | **安装用**（单文件，配置已内联） |
-| `chaoxing-auto.user.js` | 主程序源码 |
-| `chaoxing-auto.config.js` | 配置文件源码，**改版时只改这个** |
-| `build.js` | 构建单文件版 |
-| `mock/serve.js` | 本地安装服务器 |
-| `mock/verify.js` | 逻辑验证脚本，56 项检查 |
-| `mock/verify-install.js` | 产物验证脚本，35 项检查 |
-| `mock/quiz-mock.html` | 模拟测验页 |
-| `mock/video-mock.html` | 模拟视频页 |
+| `chaoxing-auto.user.js` | 主程序源码（**改功能改这里**） |
+| `chaoxing-auto.config.js` | 配置源码（**改版适配、调参改这里**） |
+| `chaoxing-auto.install.user.js` | 安装用的单文件版，**构建产物，不进仓库** |
+| `build.js` | 把配置内联进主脚本，生成上面那个单文件 |
+| `save-version.js` | 版本归档到 `versions/`（有 git 后只是兜底，可选） |
+
+### 测试（`mock/` 下 31 个套件）
+
+| 文件 | 作用 |
+|---|---|
+| `mock/run-all.js` | **跑全部套件**，是这个目录的入口 |
+| `mock/verify-*.js` | 31 个套件，覆盖视频 / 答题 / 翻页 / 提交 / 文档产物等 |
+| `mock/serve.js` | 本地安装服务器（端口 8848） |
+| `mock/install.html` | 安装服务器首页 |
+| `mock/quiz-mock.html` / `mock/video-mock.html` | 模拟测验页 / 视频页，手工调试用 |
+
+### 文档
+
+| 文件 | 读者 |
+|---|---|
+| `README.md` | 使用者 |
+| `DEVELOPMENT.md` | 改代码的人（本文） |
+| `CHANGELOG.md` | 想查"这个怪现象为什么会被修"的人 |
 
 ### 跑验证
 
 ```bash
-node mock/verify.js           # 验证选择器、解析、答案映射
-node mock/verify-install.js   # 验证构建产物真的能跑
+node mock/run-all.js          # 全部 31 个套件（推荐）
+node mock/verify-install.js   # 只验构建产物
 ```
 
-`verify-install.js` 会在一个模拟浏览器环境里**真正执行**构建产物，
+`verify-install.js` 会在模拟浏览器环境里**真正执行**构建产物，
 确认配置被正确读到、所有模块都定义成功、面板能正常构建。
 改了主程序或构建脚本后务必跑一次。
 
