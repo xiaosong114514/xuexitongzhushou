@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.39.3
+// @version      2.40.0
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
 // @author       You
 // @match        *://*.chaoxing.com/*
@@ -4129,6 +4129,7 @@
         _lastSwitchAt: 0,         // 上次切换时间（节流）
         _switchCapLogged: false,  // "切换过多"只提示一次
         _switchPageKey: '',       // 切换计数按页面重置
+        _lastRestartAt: 0,        // 上次「从头重播」的时间（防抢进度）
         _playResetTimer: null,    // 播够一段时间后清零计数
         _lastPlayingAt: 0,        // 上次开始播放的时间
         _backJumps: 0,            // 进度回退累计次数（诊断）
@@ -4201,6 +4202,62 @@
             if (uniq.length === 1) return uniq[0];
 
             return this._pickBestVideo(uniq, bonus);
+        },
+
+        /**
+         * 只收集【本帧文档】里的 <video>，**不递归 iframe**。
+         * ------------------------------------------------------------------
+         * 【v2.40 关键修复：一个播放器只能有一个管理者】
+         *
+         * 脚本在所有帧里都会跑一份。而 `_collectVideos()` 会递归进同源
+         * iframe —— 于是【顶层帧】和【播放器所在帧】都能看到同一个
+         * <video>，各自的 VideoModule 同时去 play / pause / 判断播完，
+         * 结果就是用户看到的：
+         *
+         *   · 在多个视频之间一直来回切换
+         *   · 和学习通抢播放进度（一边播一边被拽）
+         *
+         * 现在改成：谁文档里真的有 <video>，谁才管；只有子帧里有视频的帧
+         * 一律不接管（见 run() 里的让位逻辑）。
+         * 递归扫描仍然保留，但只用于【只读】的状态判断
+         * （`_unfinishedVideosDeep()` / 诊断），不用于接管播放。
+         */
+        _collectOwnVideos(out) {
+            const arr = out || [];
+            const push = (v) => {
+                try {
+                    if (v && !this._isDetached(v)) arr.push(v);
+                } catch (e) { /* 忽略 */ }
+            };
+
+            try {
+                const all = document.querySelectorAll('video');
+                for (let i = 0; i < all.length; i++) push(all[i]);
+            } catch (e) { /* 忽略 */ }
+
+            // shadow DOM 里的播放器（部分新版播放器会这么实现）
+            try {
+                const nodes = document.querySelectorAll('*');
+                for (let i = 0; i < nodes.length; i++) {
+                    const sr = nodes[i].shadowRoot;
+                    if (!sr) continue;
+                    try {
+                        const sv = sr.querySelector('video');
+                        if (sv) push(sv);
+                    } catch (e) { /* 忽略 */ }
+                }
+            } catch (e) { /* 忽略 */ }
+
+            return arr;
+        },
+
+        /** 本帧文档里挑一个最像正文播放器的（找不到返回 null） */
+        _pickOwnVideo() {
+            const cands = this._collectOwnVideos();
+            if (!cands.length) return null;
+            if (cands.length === 1) return cands[0];
+            try { return this._pickBestVideo(cands); }
+            catch (e) { return cands[0]; }
         },
 
         /**
@@ -4285,7 +4342,11 @@
                 else if (v.duration && v.duration > 0) s += 5;
 
                 if (v.readyState >= 2) s += 10;
-                if (!v.paused) s += 25;       // 正在播的最可信
+                // 【v2.40】「正在播」只给很小的加分。
+                // 早先给 +25，平台一自动切到别的播放器评分就反转，
+                // 脚本跟着跳过去 —— 这正是"来回横跳"的推手之一。
+                // 现在主要按尺寸/时长判断，谁在播几乎不影响选择。
+                if (!v.paused) s += 5;
                 if (v.currentTime > 0) s += 5;
                 if (v.ended) s -= 30;
             } catch (e) { /* 忽略 */ }
@@ -4439,6 +4500,36 @@
 
             try {
                 log.info('=== 开始处理视频 ===');
+
+                // 【v2.40】让位：本帧文档里没有播放器，但同源子帧里有 ——
+                // 说明播放器归子帧管，本帧【不要】接管，否则两个帧同时抢播放，
+                // 表现就是「在视频之间来回切换 + 和学习通抢进度」。
+                let deepVideos = [];
+                try {
+                    this._collectVideos(document, deepVideos, 0, 3);
+                } catch (e) { deepVideos = []; }
+
+                const ownVideos = this._collectOwnVideos();
+                const ownBest = ownVideos.length ? this._pickOwnVideo() : null;
+                const ownScore = ownBest ? this._scoreVideo(ownBest) : -999;
+
+                // 子帧里的（排除本帧自己的）
+                const childVideos = deepVideos.filter(v => ownVideos.indexOf(v) < 0);
+
+                if (!ownVideos.length && childVideos.length) {
+                    log.info('播放器在子帧里 —— 本帧不接管（一个播放器只允许一个管理者）');
+                    this.running = false;
+                    return false;
+                }
+
+                // 本帧只有「不像播放器」的东西（隐藏的预览/广告小片子），
+                // 而子帧里有正经播放器 → 同样让位，别在假播放器上死磕。
+                if (ownVideos.length && childVideos.length && ownScore < 20) {
+                    log.info(`本帧只有隐藏/预览小片子（得分 ${ownScore}），`
+                        + '真正的播放器在子帧里 —— 本帧不接管');
+                    this.running = false;
+                    return false;
+                }
 
                 // 一页可能有多个视频任务点：
                 // 优先盯「正在播的」或「还没播完的」，而不是简单取第一个
@@ -4627,8 +4718,20 @@
 
                 const why = curDone ? '当前视频已播完'
                     : (curInQueue ? '当前视频卡住' : '当前视频已被移除');
+
+                // 把「第几个 / 共几个 / 已经播到哪」写清楚 ——
+                // 一页多视频时最需要的就是这个信息
+                let pos = '';
+                try {
+                    const idxNext = queue.indexOf(next);
+                    const d = Number(next.duration) || 0;
+                    const t = Number(next.currentTime) || 0;
+                    pos = `（第 ${idxNext + 1}/${queue.length} 个，`
+                        + `已播 ${this._fmt(t)} / ${this._fmt(d)}）`;
+                } catch (e) { /* 忽略 */ }
+
                 log.info(`${why} —— 按顺序切到下一个未播完的视频`
-                    + `（第 ${(this._switchCount || 0) + 1} 次切换）`);
+                    + `${pos}（第 ${(this._switchCount || 0) + 1} 次切换）`);
                 this._switchTo(next);
                 return true;
             } catch (e) {
@@ -4877,10 +4980,10 @@
             } catch (e) { return false; }
         },
 
-        /** 本页视频队列（文档顺序，剔除已脱离文档的） */
+        /** 本页视频队列（文档顺序，剔除已脱离文档的；**只本帧**，v2.40） */
         _videoQueue() {
-            const cands = [];
-            try { this._collectVideos(document, cands, 0, 3); }
+            let cands = [];
+            try { cands = this._collectOwnVideos(); }
             catch (e) { return []; }
 
             const out = [];
@@ -4933,8 +5036,9 @@
          *   · 元数据已就绪（readyState >= 1），否则可能是还没加载的占位
          */
         _unfinishedVideos(exceptEl) {
-            const cands = [];
-            try { this._collectVideos(document, cands, 0, 3); }
+            let cands = [];
+            // 【v2.40】只认本帧文档：跨帧会把别的任务点/别的帧的播放器算进来
+            try { cands = this._collectOwnVideos(); }
             catch (e) { return []; }
 
             const out = [];
@@ -4948,6 +5052,30 @@
                     if (this._isDoneV(v)) continue;
                     const d = Number(v.duration);
                     if (!isFinite(d) || d <= 0) continue;      // 时长未知 → 可能还没加载
+                    if (v.readyState !== undefined && v.readyState < 1) continue;
+                    out.push(v);
+                } catch (e) { /* 忽略 */ }
+            }
+            return out;
+        },
+
+        /**
+         * 递归版（含同源子帧）：**只读**，不用于接管播放。
+         * 用途：本帧没有播放器时，判断"子帧里是不是还有视频没播完"。
+         */
+        _unfinishedVideosDeep() {
+            const cands = [];
+            try { this._collectVideos(document, cands, 0, 3); }
+            catch (e) { return []; }
+
+            const out = [];
+            for (const v of cands) {
+                if (!v) continue;
+                try {
+                    if (this._isDetached(v)) continue;
+                    if (this._isDoneV(v)) continue;
+                    const d = Number(v.duration);
+                    if (!isFinite(d) || d <= 0) continue;
                     if (v.readyState !== undefined && v.readyState < 1) continue;
                     out.push(v);
                 } catch (e) { /* 忽略 */ }
@@ -4999,6 +5127,15 @@
                     const d = Number(v.duration) || 0;
                     // 只认像正文视频的（广告/预览小片子通常很短）
                     if (d > 10 || Number(v.currentTime) > 0) return true;
+                }
+
+                // 【v2.40】本帧没有播放器时（视频在子帧里），用只读的递归扫描兜底，
+                // 否则顶层帧会以为"没有视频"，提前翻页 / 放行闸门。
+                if (!this._collectOwnVideos().length) {
+                    for (const v of this._unfinishedVideosDeep()) {
+                        const d = Number(v.duration) || 0;
+                        if (d > 10 || Number(v.currentTime) > 0) return true;
+                    }
                 }
 
                 // 元素扫描不到时，用播放器实例兜底
@@ -5077,7 +5214,9 @@
          */
         _pickActiveVideo() {
             const queue = this._videoQueue();
-            if (!queue.length) return this.findVideo();
+            // 【v2.40】本帧没有视频就返回 null —— 不要退回递归 findVideo()，
+            // 否则顶层帧会去接管子帧里的播放器，两个管理器互相抢。
+            if (!queue.length) return this._pickOwnVideo();
 
             const cur = this.video;
 
@@ -5736,7 +5875,7 @@
         async restartFromStart() {
             try {
                 const v = this.video
-                    || this.findVideo()
+                    || this._pickOwnVideo()
                     || (Frame.isTop() ? null : null);
 
                 if (!v) {
@@ -5744,17 +5883,45 @@
                     return false;
                 }
 
-                log.info('从头重新播放本章视频');
+                // ------------------------------------------------------
+                // 【v2.40】防「和学习通抢播放进度」
+                //
+                // 早先只要被叫到就无条件把进度拽回 0。可平台自己会按服务端
+                // 记录的位置续播，我们一拽、它一推，就是用户看到的
+                // 「一边播一边被拽回去」。
+                //
+                // 现在的规则：
+                //   1. 30 秒内只允许重播一次（挡住反复触发）
+                //   2. 只有【真的播到结尾】才拽回 0；
+                //      中途的话保留进度继续播 —— 任务点是累计时长的，
+                //      没必要非得从头看一遍
+                // ------------------------------------------------------
+                const now = Date.now();
+                if (this._lastRestartAt && now - this._lastRestartAt < 30000) {
+                    log.warn('刚刚才重播过，先不重复回开头（避免和学习通抢进度），继续播');
+                    try { await this._resumePlay('重播节流'); } catch (e) { /* 忽略 */ }
+                    return false;
+                }
+                this._lastRestartAt = now;
 
-                // 尽力回到开头
-                try {
-                    if (v.currentTime > 1) {
+                const dur = Number(v.duration) || 0;
+                const cur = Number(v.currentTime) || 0;
+                const nearEnd = dur > 0 && cur >= dur - 5;
+
+                if (cur > 1 && nearEnd) {
+                    log.info('从头重新播放本章视频');
+                    try {
                         v.currentTime = 0;
                         await sleep(400);
+                    } catch (e) {
+                        log.debug('视频拖拽被限制（任务点未完成时常见），只重新播放:',
+                            e.message);
                     }
-                } catch (e) {
-                    log.debug('视频拖拽被限制（任务点未完成时常见），只重新播放:',
-                        e.message);
+                } else if (cur > 1) {
+                    log.info(`视频已看到 ${this._fmt(cur)} / ${this._fmt(dur)}，`
+                        + '保留进度继续播（不拽回开头）');
+                } else {
+                    log.info('从头重新播放本章视频');
                 }
 
                 try {
@@ -8012,7 +8179,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.39.3 已加载`);
+        log.info(`学习通自动化助手 v2.40.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

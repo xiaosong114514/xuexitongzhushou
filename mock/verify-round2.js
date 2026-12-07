@@ -298,8 +298,10 @@ function load(opts) {
         await sleep(50);
 
         check('★ 返回值表示成功', ok === true, String(ok));
-        check('★ currentTime 被重置到 0', video.currentTime === 0,
-            String(video.currentTime));
+        // 【v2.40 契约变更】中途不再把进度拽回 0（那会和平台抢进度），
+        // 只有真的播到结尾才从头重播。这里 currentTime=300/600，属于中途。
+        check('★ 中途保留进度，不拽回 0（v2.40）',
+            video.currentTime === 300, String(video.currentTime));
         check('★ 重新调用了 play()', video.playCalls >= 1,
             `实际 ${video.playCalls}`);
     }

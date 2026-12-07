@@ -201,7 +201,7 @@ function buildSandbox(opts) {
                 return null;
             },
             querySelectorAll(sel) {
-                if (sel === 'iframe' && opts.nested) return [fakeIframe];
+                if (sel === 'iframe' && (opts.nested || opts.withIframe)) return [fakeIframe];
                 // 生产代码现在用 querySelectorAll('video') 收集候选
                 if (sel === 'video') return opts.nested ? [] : [video];
                 return [];
@@ -501,18 +501,20 @@ async function startVideo(configure, opts) {
             VM.findVideo() === video,
             VM.findVideo() ? '找到了别的元素' : '没找到');
 
-        check('★ 监控成功启动（不再报「找不到播放器」）',
-            VM.running === true);
+        check('★ 顶层帧让位给子帧，不再两个帧抢同一个播放器（v2.40）',
+            VM.running === false, `running=${VM.running}`);
     }
 
-    /* ---------- 11. 带视频的帧不能被当成「包装帧」跳过 ---------- */
-    console.log('\n11. 内部有 iframe 但自身有播放器的帧不能被跳过');
+    /* ---------- 11. 自身有播放器 + 内部有 iframe → 必须自己管 ---------- */
+    console.log('\n11. 自身有播放器、内部也有 iframe 时不能被跳过');
 
     {
-        const { CX, VM } = await startVideo(null, { nested: true });
-        // 这个帧内部有 iframe（fakeIframe），同时（通过递归）有播放器。
-        // 早期版本只要「内部有 iframe」就整帧跳过，导致找不到播放器。
-        check('★ 内部有 iframe 的帧仍会处理视频',
+        // 本帧文档里【有】video，同时内部还有一个（跨域、读不到的）iframe。
+        // 早期版本只要"内部有 iframe"就整帧跳过，导致找不到播放器；
+        // v2.40 改成按"本帧有没有自己的播放器"判断 —— 有自己的就必须管。
+        const { CX, VM } = await startVideo(null, { withIframe: true });
+
+        check('★ 本帧有自己的播放器时会处理视频',
             VM.running === true,
             `running=${VM.running}`);
     }

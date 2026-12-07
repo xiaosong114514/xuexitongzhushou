@@ -42,6 +42,7 @@ const SUITES = [
     ['verify-bgplay.js', '后台不硬顶 / 点停自动救回 / 换元素重新接管'],
     ['verify-videoqueue.js', '多视频顺序播放（黏住当前 / 只前进 / 防横跳）'],
     ['verify-multiquiz.js', '一页多题切分 / 二次复核（协作者版能力）'],
+    ['verify-framesplit.js', '多视频横跳 / 抢进度（一播放器一管理者）'],
 ];
 
 let totalPass = 0;

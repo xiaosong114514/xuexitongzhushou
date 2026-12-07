@@ -310,8 +310,16 @@ function load(opts) {
         VM._scheduleResume('测试');
         await sleep(60);
 
-        check('★ 放弃后自动切换到真正在播的元素', VM.video === real,
+        check('★ 不抢子帧里的播放器（那是另一个管理者的活，v2.40）',
+            VM.video === decoy,
             VM.video ? (VM.video.id || '(无 id)') : 'null');
+
+        // 真正该做的是：本帧只有假播放器、真正的在子帧里 → 整个让位
+        let yielded = null;
+        try { yielded = await VM.run(); } catch (e) { yielded = 'error:' + e.message; }
+        check('★ 假播放器 + 子帧有真播放器 → 本帧让位',
+            yielded === false && VM.running === false,
+            `run=${yielded} running=${VM.running}`);
     }
 
     /* ---------- 6. _maybeSwitchVideo 不抖动 ---------- */
