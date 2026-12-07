@@ -501,8 +501,12 @@ async function startVideo(configure, opts) {
             VM.findVideo() === video,
             VM.findVideo() ? '找到了别的元素' : '没找到');
 
-        check('★ 顶层帧让位给子帧，不再两个帧抢同一个播放器（v2.40）',
-            VM.running === false, `running=${VM.running}`);
+        // 【v2.41】顶层负责整章排队，跨帧（同源）的播放器由顶层接管，
+        // 子帧收到 video-owned 后待命。
+        check('★ 顶层接管队列并开始处理（v2.41）',
+            VM.running === true, `running=${VM.running}`);
+        check('★ 顶层标记为队列所有者',
+            VM._ownedByTop === true, String(VM._ownedByTop));
     }
 
     /* ---------- 11. 自身有播放器 + 内部有 iframe → 必须自己管 ---------- */

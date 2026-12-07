@@ -310,16 +310,16 @@ function load(opts) {
         VM._scheduleResume('测试');
         await sleep(60);
 
-        check('★ 不抢子帧里的播放器（那是另一个管理者的活，v2.40）',
-            VM.video === decoy,
+        // 【v2.41】顶层负责整章排队：抓到假播放器（隐藏小片子）时，
+        // 应该把真正的播放器（子帧里）纳入队列并接管过去。
+        check('★ 抓错时能纠正到子帧里真正的播放器（v2.41）',
+            VM.video === real,
             VM.video ? (VM.video.id || '(无 id)') : 'null');
 
-        // 真正该做的是：本帧只有假播放器、真正的在子帧里 → 整个让位
-        let yielded = null;
-        try { yielded = await VM.run(); } catch (e) { yielded = 'error:' + e.message; }
-        check('★ 假播放器 + 子帧有真播放器 → 本帧让位',
-            yielded === false && VM.running === false,
-            `run=${yielded} running=${VM.running}`);
+        let ran = null;
+        try { ran = await VM.run(); } catch (e) { ran = 'error:' + e.message; }
+        check('★ 顶层接管队列（不会卡在假播放器上）',
+            ran === true, `run=${ran}`);
     }
 
     /* ---------- 6. _maybeSwitchVideo 不抖动 ---------- */

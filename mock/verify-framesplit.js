@@ -192,12 +192,14 @@ function load(opts) {
         check('★ 递归扫描仍能看到子帧的（只读用）',
             deep.length === 2, `拿到 ${deep.length} 个`);
 
-        const q = VM._videoQueue();
-        check('★ _videoQueue 不含子帧视频',
-            q.length === 1 && q[0] === mine, `队列 ${q.length} 个`);
+        // 【v2.41 契约变更】顶层要负责整章排队，所以队列【含】子帧视频；
+        // 子帧（非顶层）才只看自己。
+        const qTop = VM._videoQueue();
+        check('★ 顶层的队列包含子帧视频（v2.41 排队用）',
+            qTop.length === 2, `队列 ${qTop.length} 个`);
 
         const un = VM._unfinishedVideos(null);
-        check('★ _unfinishedVideos 不含子帧视频',
+        check('★ _unfinishedVideos 只看本帧（子帧的由队列管）',
             un.length === 1 && un[0] === mine, `未完成 ${un.length} 个`);
 
         const deepUn = VM._unfinishedVideosDeep();
@@ -205,8 +207,21 @@ function load(opts) {
             deepUn.length === 2, `深度未完成 ${deepUn.length} 个`);
     }
 
-    /* ---------- 2. 让位逻辑 ---------- */
-    console.log('\n2. ★ 本帧没有播放器、子帧有 → 本帧不接管');
+    {
+        // 子帧视角：队列只看自己
+        const mine = makeVideo({ duration: 600 });
+        const theirs = makeVideo({ duration: 900 });
+        const { CX } = load({ ownVideos: [mine], childVideos: [theirs] });
+        const VM = CX.VideoModule;
+        CX.Frame.isTop = () => false;
+
+        const q = VM._videoQueue();
+        check('★ 子帧的队列只看自己',
+            q.length === 1 && q[0] === mine, `队列 ${q.length} 个`);
+    }
+
+    /* ---------- 2. 顶层接管队列 ---------- */
+    console.log('\n2. ★ 顶层统一排队：子帧里的播放器由顶层接管');
 
     {
         const theirs = makeVideo({ duration: 900 });
@@ -214,15 +229,17 @@ function load(opts) {
         const VM = CX.VideoModule;
 
         check('本帧确实没有视频', VM._collectOwnVideos().length === 0);
-        check('★ _pickActiveVideo 返回 null（不越界接管）',
-            VM._pickActiveVideo() === null,
-            String(VM._pickActiveVideo()));
+        check('★ 顶层能看到子帧的播放器并纳入队列',
+            VM._pickActiveVideo() === theirs,
+            String(VM._pickActiveVideo() && VM._pickActiveVideo().id));
 
         let r;
         try { r = await VM.run(); } catch (e) { r = 'error:' + e.message; }
-        check('★ run() 直接让位（返回 false）', r === false, String(r));
-        check('★ 让位后 running 复位', VM.running === false, String(VM.running));
-        check('★ 不会把子帧的视频当成自己的', VM.video !== theirs);
+        check('★ 顶层接管（返回 true）', r === true, String(r));
+        check('★ 接管后标记 _ownedByTop',
+            VM._ownedByTop === true, String(VM._ownedByTop));
+        check('★ 队列里就是子帧那个播放器',
+            (VM._queueState()[0] || {}).v === theirs);
     }
 
     /* ---------- 3. 评分不再偏爱“正在播” ---------- */

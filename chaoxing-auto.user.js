@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.40.0
+// @version      2.41.0
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
 // @author       You
 // @match        *://*.chaoxing.com/*
@@ -4130,6 +4130,8 @@
         _switchCapLogged: false,  // "切换过多"只提示一次
         _switchPageKey: '',       // 切换计数按页面重置
         _lastRestartAt: 0,        // 上次「从头重播」的时间（防抢进度）
+        _yieldToTop: false,       // 子帧：顶层已接管视频队列，本帧待命
+        _ownedByTop: false,       // 顶层：本帧正在统一管理视频队列
         _playResetTimer: null,    // 播够一段时间后清零计数
         _lastPlayingAt: 0,        // 上次开始播放的时间
         _backJumps: 0,            // 进度回退累计次数（诊断）
@@ -4504,6 +4506,39 @@
                 // 【v2.40】让位：本帧文档里没有播放器，但同源子帧里有 ——
                 // 说明播放器归子帧管，本帧【不要】接管，否则两个帧同时抢播放，
                 // 表现就是「在视频之间来回切换 + 和学习通抢进度」。
+                // ------------------------------------------------------
+                // 【v2.41】视频队列：顶层统一排队，子帧一律待命
+                //
+                // 之前每个帧各播各的 → 一页多个视频同时播 / 来回切。
+                // 现在：顶层扫描整章（含同源子帧）建一个队列，
+                // 广播 video-owned 让子帧交出播放权，只由顶层按顺序推进。
+                // 跨域子帧收不到广播 → 保留各自处理（退化到旧行为，不至于瘫痪）。
+                // ------------------------------------------------------
+                if (!Frame.isTop()) {
+                    if (this._yieldToTop) {
+                        log.debug('顶层已接管视频队列，本帧待命');
+                        this.running = false;
+                        return false;
+                    }
+                    // 还没收到接管通知：等一下再看（顶层要先扫一遍）
+                    await sleep(2000);
+                    if (this._yieldToTop) {
+                        log.info('顶层已接管视频队列，本帧待命（不自己播）');
+                        this.running = false;
+                        return false;
+                    }
+                }
+
+                if (Frame.isTop()) {
+                    const allV = this._collectAllVideos();
+                    if (allV.length) {
+                        this._ownedByTop = true;
+                        try { Frame.broadcast('video-owned'); } catch (e) { /* 忽略 */ }
+                        this._logQueue('开始处理视频：');
+                    }
+                }
+
+                // 顶层只有本帧自己的播放器、子帧又是跨域读不到时，走旧逻辑
                 let deepVideos = [];
                 try {
                     this._collectVideos(document, deepVideos, 0, 3);
@@ -4516,15 +4551,18 @@
                 // 子帧里的（排除本帧自己的）
                 const childVideos = deepVideos.filter(v => ownVideos.indexOf(v) < 0);
 
-                if (!ownVideos.length && childVideos.length) {
+                // 子帧能读到（同源）且本帧没有播放器 → 顶层队列已经接管，直接推进
+                if (!ownVideos.length && childVideos.length && !Frame.isTop()) {
                     log.info('播放器在子帧里 —— 本帧不接管（一个播放器只允许一个管理者）');
                     this.running = false;
                     return false;
                 }
 
                 // 本帧只有「不像播放器」的东西（隐藏的预览/广告小片子），
-                // 而子帧里有正经播放器 → 同样让位，别在假播放器上死磕。
-                if (ownVideos.length && childVideos.length && ownScore < 20) {
+                // 而子帧里有正经播放器 → 让位，别在假播放器上死磕。
+                // 【v2.41】顶层例外：它要负责整章排队，应该切到子帧里那个真的，
+                // 而不是让位走人。
+                if (!Frame.isTop() && ownVideos.length && childVideos.length && ownScore < 20) {
                     log.info(`本帧只有隐藏/预览小片子（得分 ${ownScore}），`
                         + '真正的播放器在子帧里 —— 本帧不接管');
                     this.running = false;
@@ -4980,11 +5018,64 @@
             } catch (e) { return false; }
         },
 
-        /** 本页视频队列（文档顺序，剔除已脱离文档的；**只本帧**，v2.40） */
+        /**
+         * 全帧收集：本帧 + 所有同源子帧里的 <video>（按帧顺序、文档顺序）。
+         * 只在顶层用 —— 顶层的队列要看得见整章所有播放器。
+         */
+        _collectAllVideos() {
+            const out = [];
+            try { this._collectVideos(document, out, 0, 4); }
+            catch (e) { return []; }
+            return out.filter(v => v && !this._isDetached(v));
+        },
+
+        /** 队列里每个视频的进度快照（v2.41：用户要"每个视频播到哪了"） */
+        _queueState() {
+            const list = this._videoQueue();
+            return list.map((v, i) => {
+                let dur = 0, cur = 0, paused = true, ready = 0;
+                try {
+                    dur = Number(v.duration) || 0;
+                    cur = Number(v.currentTime) || 0;
+                    paused = !!v.paused;
+                    ready = Number(v.readyState) || 0;
+                } catch (e) { /* 忽略 */ }
+                const done = this._isDoneV(v);
+                return { i, v, dur, cur, paused, ready, done };
+            });
+        },
+
+        /** 一行文字描述整个队列：1 ✓ 12:00/12:00 | 2 ▶ 3:20/12:00 | 3 ○ 0:00/8:00 */
+        _queueLine(states) {
+            const st = states || this._queueState();
+            if (!st.length) return '（本页没有视频）';
+            return st.map(s => {
+                let mark = '○';
+                if (s.done) mark = '✓';
+                else if (!s.paused) mark = '▶';
+                return `${s.i + 1}${mark} ${this._fmt(s.cur)}/${this._fmt(s.dur)}`;
+            }).join(' | ');
+        },
+
+        /** 把队列打出来（开始、切换、播完时各一次） */
+        _logQueue(tag) {
+            try {
+                const st = this._queueState();
+                if (!st.length) return;
+                const done = st.filter(s => s.done).length;
+                log.info(`${tag ? tag + ' ' : ''}视频队列（共 ${st.length} 个，已完成 ${done} 个）：`
+                    + this._queueLine(st));
+            } catch (e) { /* 忽略 */ }
+        },
+
+        /** 本页视频队列（文档顺序，剔除已脱离文档的） */
         _videoQueue() {
             let cands = [];
-            try { cands = this._collectOwnVideos(); }
-            catch (e) { return []; }
+            try {
+                // 【v2.41】顶层要看到整章所有视频（含子帧），才能排队；
+                // 子帧只认自己的（顶层会让它待命）
+                cands = Frame.isTop() ? this._collectAllVideos() : this._collectOwnVideos();
+            } catch (e) { return []; }
 
             const out = [];
             for (const v of cands) {
@@ -5239,6 +5330,19 @@
         _switchTo(v) {
             if (!v) return false;
             try { this._detachEvents(); } catch (e) { /* 忽略 */ }
+
+            // 【v2.41】同一时刻只允许一个视频在播：
+            // 切过去之前先把队列里其它仍在播的暂停掉，
+            // 否则多个视频同时出声/同时走进度，平台会来回切"当前任务点"。
+            try {
+                for (const other of this._videoQueue()) {
+                    if (other === v) continue;
+                    if (!other.paused) {
+                        other.pause();
+                        log.debug('暂停队列里的其它视频（同时只播一个）');
+                    }
+                }
+            } catch (e) { /* 忽略 */ }
 
             this.video = v;
             this._lastTime = 0;
@@ -8179,7 +8283,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.40.0 已加载`);
+        log.info(`学习通自动化助手 v2.41.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
@@ -8238,9 +8342,27 @@
                         });
                     });
                 } else if (d.type === 'run-video') {
+                    // 【v2.41】顶层已经接管视频队列时，子帧一律待命，
+                    // 否则每个帧各播各的 → 多个视频同时播 / 来回切。
+                    if (VideoModule._yieldToTop) {
+                        log.info('顶层已接管视频队列，本帧待命（不自己播）');
+                        return;
+                    }
                     log.info('收到顶层指令：开始视频');
                     VideoModule.running = false;
                     VideoModule.run().catch(() => { });
+
+                } else if (d.type === 'video-owned') {
+                    // 顶层声明"视频由我统一排队管理" → 本帧交出播放权
+                    VideoModule._yieldToTop = true;
+                    try {
+                        const v = VideoModule.video || VideoModule._pickOwnVideo();
+                        if (v && !v.paused) {
+                            v.pause();
+                            log.info('顶层已接管视频队列，本帧暂停自己的播放器');
+                        }
+                    } catch (e) { /* 忽略 */ }
+                    try { VideoModule.stop({ keepPlaying: false }); } catch (e) { /* 忽略 */ }
 
                 } else if (d.type === 'submit-quiz') {
                     // 顶层点了「提交测验」→ 本帧如果有提交按钮就执行。
