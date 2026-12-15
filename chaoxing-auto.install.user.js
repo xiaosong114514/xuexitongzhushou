@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.43.1.install
+// @version      2.43.2.install
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -732,6 +732,11 @@
             // autoNext 只管【视频】：视频播完自动翻下一节。
             // 章节测验答完后【不自动翻页】，由人工点「下一节」。
             enabled: true, autoVideo: true, autoQuiz: true, autoNext: true,
+
+            // 【v2.43.2】视频中途弹题：不作答，直接把弹层藏起来继续播。
+            //   true  = 隐藏弹层 + 继续播放（用户要求「遇到弹题直接接着播」）
+            //   false = 不隐藏，只尝试点「继续播放 / 跳过 / 关闭」
+            skipVideoPopup: true,
 
             // 【自动提交】开 = 章节测验填完后自动提交，不用再点按钮。
             // 默认关（手动点「提交测验」更安全）；面板上有开关可随时切。
@@ -6183,8 +6188,25 @@
          */
         _handlePopup() {
             let popup = null;
-            try { popup = pick(CFG.selectors.video.popupQuestion); }
-            catch (e) { popup = null; }
+            let popupRoot = document;
+
+            // 【v2.43.2】弹题在【播放器所在帧】的文档里。
+            // v2.41 起顶层统一排队、由顶层管理子帧里的 <video>，
+            // 而这里原先只在顶层 document 里找 —— 弹题在一个跨不了的 iframe 里
+            // 就永远找不到，视频就一直卡在弹题上（用户报「自动播放失效」）。
+            // 现在把播放器所在的 document 也纳入查找范围。
+            const docs = [];
+            try {
+                const vd = this.video && this.video.ownerDocument;
+                if (vd && vd !== document) docs.push(vd);
+            } catch (e) { /* 忽略 */ }
+            docs.push(document);
+
+            for (const d of docs) {
+                try { popup = pick(CFG.selectors.video.popupQuestion, d); }
+                catch (e) { popup = null; }
+                if (popup && isVisible(popup)) { popupRoot = d; break; }
+            }
             if (!popup || !isVisible(popup)) return false;
 
             if (!this._popupNoticeLogged) {
@@ -6198,7 +6220,7 @@
             try {
                 const TEXT = ['继续播放', '继续观看', '跳过', '我知道了', '知道了'];
                 const scope = popup.closest('.vjs-modal-dialog, .ans-video-question, .popDiv')
-                    || popup.parentElement || document;
+                    || popup.parentElement || popupRoot;
 
                 const nodes = scope.querySelectorAll('a, button, div, span');
                 for (const n of nodes) {
@@ -6215,9 +6237,9 @@
                 }
             } catch (e) { /* 忽略 */ }
 
-            // 2. 再找关闭按钮
+            // 2. 再找关闭按钮（同样要在【弹题所在文档】里找，v2.43.2）
             try {
-                const close = pick(CFG.selectors.video.popupClose);
+                const close = pick(CFG.selectors.video.popupClose, popupRoot);
                 if (close && isVisible(close)) {
                     close.click();
                     log.info('已点掉视频弹题浮层');
@@ -6225,8 +6247,20 @@
                 }
             } catch (e) { /* 忽略 */ }
 
-            // 3. 兜底：直接再播一次
+            // 3. 兜底：把弹层收起来 + 直接再播一次
+            //    【用户要求】遇到弹题「直接接着播放」，不答题。
+            //    有些版本的弹题没有「跳过/关闭」按钮，只有一个「提交」；
+            //    不处理的话视频会一直停在弹题上（自动播放就像"失效"了）。
+            //    这里把弹层隐藏掉（只是视觉上收起，不提交、不改答案），再继续播。
+            try {
+                if (CFG.behavior.skipVideoPopup !== false
+                    && popup && popup.style && popup.style.display !== 'none') {
+                    popup.style.display = 'none';
+                    log.info('视频弹题浮层已隐藏，继续播放（不答题）');
+                }
+            } catch (e) { /* 忽略 */ }
             this._resumePlay('弹题兜底');
+            try { if (this.video) this._clickPlay(this.video); } catch (e) { /* 忽略 */ }
             return true;
         },
 
@@ -9016,7 +9050,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.43.1 已加载`);
+        log.info(`学习通自动化助手 v2.43.2 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

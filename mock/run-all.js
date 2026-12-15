@@ -46,6 +46,7 @@ const SUITES = [
     ['verify-queue.js', '视频队列（跨帧排队 / 进度 / 同时只播一个）'],
     ['verify-tpcheck.js', '任务点完成状态辅助校验'],
     ['verify-noplayer.js', '非播放器帧安静退出（字幕桥接等）'],
+    ['verify-popup.js', '视频弹题处理（跨帧查找 + 隐藏弹层继续播）'],
 ];
 
 let totalPass = 0;

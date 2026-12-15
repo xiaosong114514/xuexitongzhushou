@@ -1677,3 +1677,24 @@ URL: https://mooc-res.chaoxing.com/ananas/modules/video/subtitle-bridge.html?v=�
 **验证**：新增 `mock/verify-noplayer.js`（7 项）。
 全量 35 套件 1001 项，全绿。
 ---
+
+### 44. 视频弹题把自动播放卡死了（v2.43.2）
+
+**现象**：视频中途弹出判断题，自动播放就「失效」了 —— 视频停在弹题上不动。
+
+**根因**：v2.41 起，顶层帧统一管理子帧里的 `<video>`，
+可 `_handlePopup()` **只在顶层 document 里找弹题**。
+弹题其实在【播放器所在帧】的文档里 → 永远找不到 → 没人处理 → 视频卡住。
+
+**修法**：
+
+1. `_handlePopup()` 把播放器所在 `document` 也纳入查找范围；
+   弹题、关闭按钮都在这个文档里找（`popup.ownerDocument`）
+2. 找不到「继续播放 / 跳过 / 关闭」按钮时：**把弹层隐藏掉 + 继续播放**
+   —— 用户要求「遇到弹题直接接着播」，不提交、不改答案
+3. 新增开关 `behavior.skipVideoPopup`（默认 `true`）：
+   `false` 时保留弹层，只尝试点按钮 / 继续播放
+
+**验证**：新增 `mock/verify-popup.js`（14 项）。
+全量 36 套件 1015 项，全绿。
+---
