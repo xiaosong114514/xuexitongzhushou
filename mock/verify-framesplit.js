@@ -199,8 +199,8 @@ function load(opts) {
             qTop.length === 2, `队列 ${qTop.length} 个`);
 
         const un = VM._unfinishedVideos(null);
-        check('★ _unfinishedVideos 只看本帧（子帧的由队列管）',
-            un.length === 1 && un[0] === mine, `未完成 ${un.length} 个`);
+        check('★ _unfinishedVideos 用的是整章队列（v2.44）',
+            un.length === 2, `未完成 ${un.length} 个`);
 
         const deepUn = VM._unfinishedVideosDeep();
         check('★ _unfinishedVideosDeep 含子帧视频',
@@ -323,8 +323,8 @@ function load(opts) {
         check('★ run() 里有让位逻辑', codeOnly.includes('本帧不接管'));
         check('★ _videoQueue 用本帧收集',
             new RegExp('_videoQueue\\(\\)\\s*\\{[\\s\\S]{0,200}_collectOwnVideos\\(\\)').test(codeOnly));
-        check('★ _unfinishedVideos 用本帧收集',
-            new RegExp('_unfinishedVideos\\(exceptEl\\)\\s*\\{[\\s\\S]{0,300}_collectOwnVideos\\(\\)').test(codeOnly));
+        check('★ _unfinishedVideos 用队列（v2.44）',
+            new RegExp('_unfinishedVideos\\(exceptEl\\)\\s*\\{[\\s\\S]{0,300}_videoQueue\\(\\)').test(codeOnly));
         check('★ 重播有 30 秒节流', /_lastRestartAt[\s\S]{0,120}30000/.test(codeOnly));
         check('★ 播到结尾才回 0', codeOnly.includes('nearEnd'));
         check('★ 评分里播放加分 ≤ 5',

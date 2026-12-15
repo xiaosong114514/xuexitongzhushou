@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.43.2
+// @version      2.44.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -4541,6 +4541,8 @@
                     if (allV.length) {
                         this._ownedByTop = true;
                         try { Frame.broadcast('video-owned'); } catch (e) { /* 忽略 */ }
+                        const diag = this._videoDiagnostics();
+                        if (diag) log.info(diag);
                         this._logQueue('开始处理视频：');
                     }
                 }
@@ -5036,14 +5038,61 @@
         },
 
         /**
+         * 这个 <video> 是不是真的显示在页面上（可见）。
+         * ------------------------------------------------------------------
+         * 【v2.44】学习通一章常常有多个任务点标签（1 视频学习 / 2 视频学习 /
+         * 3 章节测验…），**不在当前标签页里的 iframe 是隐藏的**，但它的
+         * `<video>` 仍然在 DOM 里、仍然能被 querySelectorAll 扫到。
+         *
+         * 之前队列把隐藏标签的播放器也算进去 → 当前视频播完就"切"到
+         * 隐藏的播放器 → 平台又切回可见的那个 → 来回横跳 / 根本没在播。
+         *
+         * 这里顺着 frameElement 往上查：只要某一层 iframe 尺寸为 0，就说明
+         * 这个播放器不在当前可见的标签页里。
+         */
+        _isVisibleVideo(v) {
+            try {
+                const r = v.getBoundingClientRect ? v.getBoundingClientRect() : null;
+                if (!r || (Number(r.width) || 0) < 20 || (Number(r.height) || 0) < 20) {
+                    return false;
+                }
+                let w = v.ownerDocument && v.ownerDocument.defaultView;
+                let guard = 0;
+                while (w && w !== window && guard++ < 8) {
+                    let fe = null;
+                    try { fe = w.frameElement; } catch (e) { fe = null; }
+                    if (!fe) break;
+                    let fr = null;
+                    try {
+                        fr = fe.getBoundingClientRect ? fe.getBoundingClientRect() : null;
+                    } catch (e) { fr = null; }
+                    if (fr && ((Number(fr.width) || 0) < 20 || (Number(fr.height) || 0) < 20)) {
+                        return false;
+                    }
+                    try { w = fe.ownerDocument ? fe.ownerDocument.defaultView : null; }
+                    catch (e) { break; }
+                }
+                return true;
+            } catch (e) {
+                return true;   // 判断不了时不要误杀
+            }
+        },
+
+        /**
          * 全帧收集：本帧 + 所有同源子帧里的 <video>（按帧顺序、文档顺序）。
          * 只在顶层用 —— 顶层的队列要看得见整章所有播放器。
+         *
+         * 【v2.44】只保留"看得见"的；一个都看不见时退回全部
+         * （避免播放器还没渲染完就全被过滤掉）。
          */
         _collectAllVideos() {
             const out = [];
             try { this._collectVideos(document, out, 0, 4); }
             catch (e) { return []; }
-            return out.filter(v => v && !this._isDetached(v));
+
+            const alive = out.filter(v => v && !this._isDetached(v));
+            const visible = alive.filter(v => this._isVisibleVideo(v));
+            return visible.length ? visible : alive;
         },
 
         /**
@@ -5138,6 +5187,34 @@
             }).join(' | ');
         },
 
+        /**
+         * 【v2.44】一段诊断文字：页面上到底有几个 video、几个可见、
+         * 有几个任务点标签 —— 多视频认不准时，这一行能直接看出问题在哪。
+         */
+        _videoDiagnostics() {
+            try {
+                const all = [];
+                this._collectVideos(document, all, 0, 4);
+                const alive = all.filter(v => v && !this._isDetached(v));
+                const visible = alive.filter(v => this._isVisibleVideo(v));
+
+                let tabs = '';
+                try {
+                    const list = Orchestrator._findTaskTabs() || [];
+                    tabs = list.map(t => {
+                        let act = '';
+                        try { act = Orchestrator._isTabActive(t) ? '*' : ''; } catch (e) { act = ''; }
+                        return `${t.num} ${t.kind}${act}`;
+                    }).join(' / ');
+                } catch (e) { tabs = '(读不到)'; }
+
+                return `视频诊断：video ${alive.length} 个（可见 ${visible.length}）`
+                    + `，任务标签 [${tabs || '无'}]`;
+            } catch (e) {
+                return '';
+            }
+        },
+
         /** 把队列打出来（开始、切换、播完时各一次） */
         _logQueue(tag) {
             try {
@@ -5218,8 +5295,9 @@
          */
         _unfinishedVideos(exceptEl) {
             let cands = [];
-            // 【v2.40】只认本帧文档：跨帧会把别的任务点/别的帧的播放器算进来
-            try { cands = this._collectOwnVideos(); }
+            // 【v2.44】用统一的队列（顶层 = 整章可见的视频，子帧 = 自己的），
+            // 别再各取各的：否则顶层看不到子帧的、子帧看不到顶层的。
+            try { cands = this._videoQueue(); }
             catch (e) { return []; }
 
             const out = [];
@@ -8402,7 +8480,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.43.2 已加载`);
+        log.info(`学习通自动化助手 v2.44.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

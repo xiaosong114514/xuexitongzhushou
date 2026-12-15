@@ -121,9 +121,17 @@ function load(opts) {
     const own = opts.ownVideos || [];
     const childGroups = opts.childVideos || [];
 
-    const childIframes = childGroups.map((videos) => {
+    const childIframes = childGroups.map((videos, gi) => {
         const d = makeDoc(videos, []);
-        return Object.assign(makeEl('iframe'), { contentDocument: d });
+        const fe = Object.assign(makeEl('iframe'), { contentDocument: d });
+        if (opts.hiddenGroups && opts.hiddenGroups[gi]) {
+            fe.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
+        }
+        // 让 video 能顺着 ownerDocument.defaultView.frameElement 找到自己的 iframe
+        videos.forEach((v) => {
+            v.ownerDocument = { defaultView: { frameElement: fe } };
+        });
+        return fe;
     });
 
     const doc = makeDoc(own, childIframes);
@@ -273,6 +281,28 @@ function load(opts) {
         check('★ 从已播完的 a 推进到 b', switched === true && VM.video === b,
             VM.video ? VM.video.id : 'null');
         check('★ a 被标记为已完成', VM._isDoneV(a) === true, String(VM._isDoneV(a)));
+    }
+
+    /* ---------- 5.5 隐藏标签页里的视频不进队列（v2.44） ---------- */
+    console.log('\n5.5 ★ 隐藏的任务点标签页里的视频不进队列（v2.44）');
+
+    {
+        const a = makeVideo({ id: 'A', duration: 600 });
+        const b = makeVideo({ id: 'B', duration: 600 });
+        const { CX } = load({
+            ownVideos: [], childVideos: [[a], [b]],
+            hiddenGroups: [false, true], isTop: true,
+        });
+        const VM = CX.VideoModule;
+
+        const q = VM._videoQueue();
+        check('★ 只保留可见的那个（A）',
+            q.length === 1 && q[0] === a, `队列 ${q.length} 个`);
+        check('★ 隐藏标签里的 B 不在队列', q.indexOf(b) < 0);
+
+        const all = VM._collectAllVideos();
+        check('★ _collectAllVideos 也过滤掉隐藏的',
+            all.length === 1 && all[0] === a, `共 ${all.length} 个`);
     }
 
     /* ---------- 6. 源码层面 ---------- */
