@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.41.0
+// @version      2.42.0
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
 // @author       You
 // @match        *://*.chaoxing.com/*
@@ -5029,6 +5029,61 @@
             return out.filter(v => v && !this._isDetached(v));
         },
 
+        /**
+         * 【v2.42】用【任务点完成状态】校验这个视频算不算完成。
+         * ------------------------------------------------------------------
+         * 只靠 currentTime 判断"播完了"并不可靠：
+         *   · 上次已经看过的视频，重新打开时 currentTime 可能是 0
+         *   · 平台记的是"任务点完成"，不是"进度条到了结尾"
+         *   · 反过来，进度到了结尾但平台没记账的情况也常见
+         *
+         * 这里的信号比进度条更权威，两路都读：
+         *   1) 播放器所在帧的 window.isUnFinishJob()
+         *        false → 本任务点已完成；true → 还没完成
+         *   2) 往上找 .ans-job-finished（学习通加在图标父级或自己身上）
+         *
+         * @returns {boolean|null} true=已完成 false=未完成 null=判断不了
+         */
+        _tpDoneForVideo(v) {
+            try {
+                const win = v && v.ownerDocument && v.ownerDocument.defaultView;
+
+                // 1) 平台自己维护的标志（最权威）
+                if (win && typeof win.isUnFinishJob === 'function') {
+                    const r = win.isUnFinishJob();
+                    if (r === false) return true;
+                    if (r === true) return false;
+                }
+
+                // 2) 从播放器所在的 iframe 一路往上找 ans-job-finished
+                let el = null;
+                let w = win;
+                let guard = 0;
+                while (w && w !== window && guard++ < 8) {
+                    let fe = null;
+                    try { fe = w.frameElement; } catch (e) { fe = null; }
+                    if (!fe) break;
+                    el = fe;
+                    w = fe.ownerDocument ? fe.ownerDocument.defaultView : null;
+                }
+                if (!el) el = v;
+
+                let cur = el;
+                for (let i = 0; i < 8 && cur; i++) {
+                    let cls = '';
+                    try { cls = String(cur.className || ''); } catch (e) { cls = ''; }
+                    if (/\bans-job-finished\b/.test(cls)) return true;
+                    try {
+                        if (cur.classList && cur.classList.contains('ans-job-finished')) return true;
+                    } catch (e) { /* 忽略 */ }
+                    cur = cur.parentElement;
+                }
+                return null;
+            } catch (e) {
+                return null;
+            }
+        },
+
         /** 队列里每个视频的进度快照（v2.41：用户要"每个视频播到哪了"） */
         _queueState() {
             const list = this._videoQueue();
@@ -5041,7 +5096,9 @@
                     ready = Number(v.readyState) || 0;
                 } catch (e) { /* 忽略 */ }
                 const done = this._isDoneV(v);
-                return { i, v, dur, cur, paused, ready, done };
+                // 【v2.42】任务点校验结果：true 已完成 / false 未完成 / null 判断不了
+                const tp = this._tpDoneForVideo(v);
+                return { i, v, dur, cur, paused, ready, done, tp };
             });
         },
 
@@ -5053,7 +5110,14 @@
                 let mark = '○';
                 if (s.done) mark = '✓';
                 else if (!s.paused) mark = '▶';
-                return `${s.i + 1}${mark} ${this._fmt(s.cur)}/${this._fmt(s.dur)}`;
+                // 【v2.42】任务点状态与进度不一致时标出来，便于排查
+                //   「进度在 0 但任务点已完成」→ 直接跳过
+                //   「进度到头但任务点没完成」→ 需要重播
+                let note = '';
+                if (s.tp === true && !s.done) note = '〔任务点已完成〕';
+                else if (s.tp === true && s.done) note = '〔任务点✓〕';
+                else if (s.tp === false && s.done) note = '〔任务点未完成〕';
+                return `${s.i + 1}${mark} ${this._fmt(s.cur)}/${this._fmt(s.dur)}${note}`;
             }).join(' | ');
         },
 
@@ -5063,7 +5127,9 @@
                 const st = this._queueState();
                 if (!st.length) return;
                 const done = st.filter(s => s.done).length;
-                log.info(`${tag ? tag + ' ' : ''}视频队列（共 ${st.length} 个，已完成 ${done} 个）：`
+                const tpd = st.filter(s => s.tp === true).length;
+                const extra = tpd ? `，其中平台已勾任务点 ${tpd} 个` : '';
+                log.info(`${tag ? tag + ' ' : ''}视频队列（共 ${st.length} 个，已完成 ${done} 个${extra}）：`
                     + this._queueLine(st));
             } catch (e) { /* 忽略 */ }
         },
@@ -5099,6 +5165,13 @@
                 if (v.ended) return true;
                 const d = Number(v.duration);
                 if (isFinite(d) && d > 0 && Number(v.currentTime) >= d - 1) return true;
+            } catch (e) { /* 忽略 */ }
+
+            // 【v2.42】再加一道"任务点是否完成"的校验：
+            // 上次已经看过的视频，重新打开时进度可能是 0，
+            // 但任务点已经打勾 —— 这种不能再当成"没看过"去重播。
+            try {
+                if (this._tpDoneForVideo(v) === true) return true;
             } catch (e) { /* 忽略 */ }
             return false;
         },
@@ -8283,7 +8356,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.41.0 已加载`);
+        log.info(`学习通自动化助手 v2.42.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

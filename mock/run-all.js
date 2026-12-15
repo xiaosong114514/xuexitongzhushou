@@ -44,6 +44,7 @@ const SUITES = [
     ['verify-multiquiz.js', '一页多题切分 / 二次复核（协作者版能力）'],
     ['verify-framesplit.js', '多视频横跳 / 抢进度（一播放器一管理者）'],
     ['verify-queue.js', '视频队列（跨帧排队 / 进度 / 同时只播一个）'],
+    ['verify-tpcheck.js', '任务点完成状态辅助校验'],
 ];
 
 let totalPass = 0;
