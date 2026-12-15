@@ -33,8 +33,8 @@
 !/mock/*.html
 
 # ---- 生成物，不跟踪 ----
-# 构建产物：由 `node build.js` 生成，改了源码重新构建即可
-/chaoxing-auto.install.user.js
+# 构建产物：同时作为【自动更新源】提交到仓库（raw URL），改了源码重新构建并提交
+!/chaoxing-auto.install.user.js
 # 版本归档：由 `node save-version.js` 生成，git 的 commit/tag 已经能回退
 /versions/
 # 测试截图
