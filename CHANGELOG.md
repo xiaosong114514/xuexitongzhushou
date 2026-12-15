@@ -1630,3 +1630,22 @@ _pickActiveVideo() → 优先返回「正在播放」的那个
 **验证**：新增 `mock/verify-tpcheck.js`（26 项）。
 全量 34 套件 994 项，全绿。
 ---
+
+### 42. 自动更新（v2.43.0）
+
+**需求**：GitHub 上有更新时不想每次都手动去拉。
+
+**做法**：
+
+1. **仓库公开**（API 改的 `private=false`）——
+   `raw.githubusercontent.com` 拉私有库要登录，ScriptCat 匿名拉不到
+2. 脚本头加 `@updateURL` / `@downloadURL`，指向 main 分支的构建产物
+3. **构建产物提交进仓库**（`.gitignore` 放行 `chaoxing-auto.install.user.js`），
+   否则更新源 404
+4. **`main` 分支保护**：禁强推、禁删除（`allow_force_pushes=false`、
+   `allow_deletions=false`）。公开仓库默认就是"只有协作者能 push"
+
+**发版时注意**：改 `@version` → `node build.js` → **源码和构建产物一起提交** → push。
+
+> raw CDN 有 `max-age=300` 缓存，发版后最多 5 分钟才生效，别反复刷新（会延长缓存）。
+---

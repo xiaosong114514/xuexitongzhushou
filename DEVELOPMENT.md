@@ -216,12 +216,45 @@ git push                   # 立刻推，别攒着
 > `git pull --rebase` → 解冲突 → `git rebase --continue` → 再推。
 > **解不了别强推**，先把冲突文件发给对方。
 
-发版时打标签：
+发版流程（**构建产物必须一起提交**，否则自动更新拿不到新版）：
 
 ```bash
-git tag -a v2.40.0 -m "v2.40.0 一句话说明"
-git push --tags
+# 1. 改 chaoxing-auto.user.js 头里的 @version（如 2.44.0）
+# 2. 构建（会把配置内联进 chaoxing-auto.install.user.js）
+node build.js
+# 3. 提交（源码 + 构建产物一起）
+git add -A
+git commit -m "feat(video): 一句话说明（v2.44.0）"
+git tag -a v2.44.0 -m "v2.44.0 一句话说明"
+git push && git push --tags
 ```
+
+### 自动更新
+
+仓库是公开的，脚本头里写了：
+
+```
+@updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
+@downloadURL  同上
+```
+
+**ScriptCat 会拿这个地址比对 @version**，发现更高就提示更新（ScriptCat 设置里要开「自动更新」）。
+
+> 注意：raw.githubusercontent.com 有 `max-age=300` 的缓存，发版后**最迟约 5 分钟**
+> 才会在更新源上看到新版本 —— 不要反复刷新（会延长缓存时间）。
+> 想立刻确认，可以用 GitHub API 读文件（CLI：`gh api ...`）或看 commit。
+
+### 仓库权限
+
+仓库已**公开**（只看不写），推送权限只给协作者：
+
+| 谁能做 | 说明 |
+|---|---|
+| 任何人 | clone / fork / 提 PR / 看代码 |
+| **协作者**（xiaosong114514、ruil114514） | 直接 push 到 `main` |
+| 谁都不行 | 强制推送、删除 `main`（分支保护，已通过 API 设置） |
+
+> 仓库里没有密钥（`apiKey: ''`），公开不用担心。
 
 ### 提交信息规范
 
