@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.43.0
+// @version      2.43.1
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -4553,6 +4553,16 @@
                 // 子帧里的（排除本帧自己的）
                 const childVideos = deepVideos.filter(v => ownVideos.indexOf(v) < 0);
 
+                // 【v2.43.1】本帧既没有自己的播放器、子帧里也没有可读的播放器 ——
+                // 这就是「不是播放器帧」（字幕桥接 subtitle-bridge、统计、广告位……）。
+                // 以前这种帧会干等 20 秒然后报「未找到播放器元素」，
+                // 面板里天天刷屏 —— 其实它压根不是播放器帧，安静退出就行。
+                if (!ownVideos.length && !childVideos.length && !Frame.isTop()) {
+                    log.debug('本帧没有播放器（不是播放器帧），跳过:', location.href);
+                    this.running = false;
+                    return false;
+                }
+
                 // 子帧能读到（同源）且本帧没有播放器 → 顶层队列已经接管，直接推进
                 if (!ownVideos.length && childVideos.length && !Frame.isTop()) {
                     log.info('播放器在子帧里 —— 本帧不接管（一个播放器只允许一个管理者）');
@@ -8358,7 +8368,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.43.0 已加载`);
+        log.info(`学习通自动化助手 v2.43.1 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

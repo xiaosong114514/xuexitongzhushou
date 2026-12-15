@@ -202,6 +202,9 @@ function load(opts) {
     CX.CFG.human.optionClickMs = [1, 2];
     CX.CFG.human.perQuestionMs = [1, 2];
     CX.CFG.human.actionGapMs = [1, 2];
+    // 【稳定性】关掉"故意答错 8%"的随机性：
+    // 它会随机把答案改成 B，让本套件偶发失败（本地单跑 3/3 通过、全量跑偶发红）
+    CX.CFG.human.wrongRate = 0;
 
     CX.QuizParser.parseAll = () => [question];
     CX.DeepSeek.chatJSON = async () => ({
