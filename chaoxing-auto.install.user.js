@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.45.0.install
+// @version      2.45.1.install
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -8503,14 +8503,33 @@
         /** 判断某个标签当前是否处于选中状态 */
         _isTabActive(tab) {
             try {
+                const RE = /\b(cur|active|on|selected|current)\b/i;
                 const cls = String(tab.el.className || '');
-                if (/\b(cur|active|on|selected|current)\b/i.test(cls)) return true;
+                if (RE.test(cls)) return true;
+
+                // 【v2.45.1】高亮类可能挂在子元素上（学习通常见：
+                // <div class="tab"><p class="cur">1</p>视频学习</div>）
+                try {
+                    if (tab.el.querySelector
+                        && tab.el.querySelector('.cur, .active, .on, .selected, .current')) {
+                        return true;
+                    }
+                } catch (e) { /* 忽略 */ }
+
                 // 有些版本把高亮类加在父级
                 const p = tab.el.parentElement;
                 if (p) {
                     const pc = String(p.className || '');
-                    if (/\b(cur|active|on|selected|current)\b/i.test(pc)) return true;
+                    if (RE.test(pc)) return true;
                 }
+
+                // aria 状态
+                try {
+                    if (tab.el.getAttribute
+                        && tab.el.getAttribute('aria-selected') === 'true') return true;
+                    if (p && p.getAttribute
+                        && p.getAttribute('aria-selected') === 'true') return true;
+                } catch (e) { /* 忽略 */ }
             } catch (e) { /* 忽略 */ }
             return false;
         },
@@ -8533,7 +8552,13 @@
                 // 页面上有视频 → 当前在视频任务点；否则按测验/作业/考试。
                 // 这样「视频做完 → 切到章节测验」能正常走，也不会把测验跳过。
                 let hasVideo = false;
-                try { hasVideo = !!VideoModule.findVideo(); } catch (e) { /* 忽略 */ }
+                try {
+                    // 【v2.45.1】只看【可见的】视频：隐藏的任务点标签里的 iframe
+                    // 仍然可能有 <video>，用 findVideo()（深度扫描）会把
+                    // 「当前在视频任务点」判错 —— 明明在测验页，却被 guessing
+                    // 成视频页 → 又切回视频任务点 → 「下一节」永远走不出去。
+                    hasVideo = VideoModule._collectAllVideos().length > 0;
+                } catch (e) { /* 忽略 */ }
 
                 const guess = tabs.find(t => (hasVideo
                     ? /视频|音频/
@@ -8552,6 +8577,16 @@
                 log.info(`本章共 ${tabs.length} 个任务点，已到最后一个`);
                 return false;
             }
+
+            // 【v2.45.1】防抖：刚切到过的任务点 8 秒内不再重复切，
+            // 防止"切过去 → 又被判定在另一个任务点 → 再切回来"的来回跳。
+            const now = Date.now();
+            if (this._lastTabSwitch && this._lastTabSwitch.num === next.num
+                && now - this._lastTabSwitch.at < 8000) {
+                log.info(`刚刚才切到过「${next.text}」，先不再重复切（避免来回跳）`);
+                return false;
+            }
+            this._lastTabSwitch = { num: next.num, at: now };
 
             log.info(`本章还有下一个任务点「${next.text}」，切过去继续处理`);
             UI.setStatus(`切换到 ${next.text}`);
@@ -9214,7 +9249,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.45.0 已加载`);
+        log.info(`学习通自动化助手 v2.45.1 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

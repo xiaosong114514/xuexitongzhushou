@@ -1,0 +1,225 @@
+/* ============================================================================
+ * 「自动下一节」修好之后的回归（v2.45.1）
+ * ----------------------------------------------------------------------------
+ * 【用户报的现象】自动下一节用不了，开全自动也一样。
+ *
+ * 【排查到的两个坑】
+ *   1) `_gotoNextTaskTab()` 在看不出高亮时，用 `findVideo()`（深度扫描）
+ *      猜"当前是不是视频任务点"。隐藏的任务点标签里 iframe 仍有 <video>，
+ *      于是明明在测验页，也被猜成视频页 → 又切回视频任务点 →
+ *      「本章还有任务点，本次不翻下一节」→ 永远走不出去。
+ *      修法：改用 `_collectAllVideos()`（只看可见的）。
+ *   2) 切任务点没有防抖，切过去又被判成在另一个任务点 → 来回切。
+ *      修法：8 秒内不重复切到同一个任务点。
+ *   3) `_isTabActive` 只认 tab 自身/父级的 class；学习通有时把高亮类
+ *      挂在子元素（<p class="cur">）或者用 aria-selected。
+ *      修法：也查子元素和 aria-selected。
+ * ========================================================================== */
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const OUT = path.join(__dirname, '..', 'chaoxing-auto.install.user.js');
+const src = fs.readFileSync(OUT, 'utf8');
+
+let passed = 0, failed = 0;
+function check(name, cond, extra) {
+    if (cond) { passed++; console.log(`  ✓ ${name}`); }
+    else { failed++; console.log(`  ✗ ${name}${extra ? ' — ' + extra : ''}`); }
+}
+
+function makeTab(num, text, kind) {
+    return {
+        num, text, kind: kind || '视频学习',
+        el: {
+            className: '',
+            parentElement: null,
+            querySelector() { return null; },
+            getAttribute() { return null; },
+            textContent: text,
+            getClientRects() { return [{}]; },
+            getBoundingClientRect() { return { left: 0, top: 0, width: 80, height: 20 }; },
+            closest() { return null; },
+        },
+    };
+}
+
+function load() {
+    const gmStore = {};
+    const doc = {
+        readyState: 'complete', hidden: false,
+        head: { appendChild() { }, querySelector() { return null; } },
+        body: { appendChild() { }, style: {}, querySelector() { return null; }, querySelectorAll() { return []; } },
+        createElement: () => ({ style: {}, classList: { add() { }, remove() { } }, appendChild() { }, setAttribute() { }, addEventListener() { }, querySelector() { return null; }, querySelectorAll() { return []; }, getClientRects() { return [{}]; } }),
+        contains() { return false; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        addEventListener() { }, removeEventListener() { },
+        dispatchEvent() { return true; },
+        defaultView: {},
+    };
+
+    const sandbox = {
+        console: { log() { }, warn() { }, error() { } },
+        setTimeout, clearTimeout, setInterval, clearInterval,
+        Math, Date, JSON, Promise, Object, Array, String, Number, Boolean,
+        RegExp, Error, TypeError, isNaN, parseInt, parseFloat, isFinite,
+        encodeURIComponent, decodeURIComponent, escape, unescape,
+        btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+        atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+        document: doc,
+        location: {
+            href: 'https://mooc1.chaoxing.com/mycourse/studentstudy?x=1',
+            origin: 'https://mooc1.chaoxing.com',
+        },
+        navigator: { userAgent: 'Test' },
+        Event: function (t) { this.type = t; },
+        MouseEvent: function (t) { this.type = t; },
+        addEventListener() { }, removeEventListener() { },
+        postMessage() { },
+        GM_getValue: (k, d) => (k in gmStore ? gmStore[k] : d),
+        GM_setValue: (k, v) => { gmStore[k] = v; },
+        GM_xmlhttpRequest() { },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    sandbox.self = sandbox;
+    sandbox.top = sandbox;
+    sandbox.parent = sandbox;
+
+    new vm.Script(src, { filename: 'install.js' })
+        .runInNewContext(sandbox, { timeout: 8000 });
+    const CX = sandbox.__CX__;
+    CX.CFG.behavior.enabled = false;
+    CX.CFG.human.mouseMove = false;
+    CX.CFG.human.pageLoadMs = [1, 2];
+    return { CX };
+}
+
+(async function main() {
+    console.log('「自动下一节」回归（v2.45.1）\n' + '='.repeat(60));
+
+    /* ---------- 1. 高亮识别 ---------- */
+    console.log('\n1. ★ _isTabActive 能认出各种高亮写法');
+
+    {
+        const { CX } = load();
+        const O = CX.Orchestrator;
+
+        const a = makeTab(1, '1 视频学习');
+        check('普通无高亮 → false', O._isTabActive(a) === false);
+
+        const b = makeTab(2, '2 章节测验');
+        b.el.className = 'cur';
+        check('★ 自身 class=cur → true', O._isTabActive(b) === true);
+
+        const c = makeTab(3, '3 章节测验');
+        c.el.parentElement = { className: 'tab active', getAttribute() { return null; } };
+        check('★ 父级 class=active → true', O._isTabActive(c) === true);
+
+        const d = makeTab(4, '4 章节测验');
+        d.el.querySelector = (s) => (s.includes('.cur') ? {} : null);
+        check('★ 子元素 .cur → true（v2.45.1）', O._isTabActive(d) === true);
+
+        const e = makeTab(5, '5 章节测验');
+        e.el.getAttribute = (k) => (k === 'aria-selected' ? 'true' : null);
+        check('★ aria-selected=true → true（v2.45.1）', O._isTabActive(e) === true);
+    }
+
+    /* ---------- 2. 看不出高亮时的内容推断 ---------- */
+    console.log('\n2. ★ 看不出高亮时，按【可见的】视频来推断');
+
+    {
+        const { CX } = load();
+        const O = CX.Orchestrator;
+        const tabs = [
+            makeTab(1, '1 视频学习', '视频学习'),
+            makeTab(2, '2 章节测验', '章节测验'),
+        ];
+        O._findTaskTabs = () => tabs;
+
+        // 页面上没有可见视频（都在隐藏标签里）→ 应该推断是「章节测验」
+        CX.VideoModule._collectAllVideos = () => [];
+        O._isTabActive = () => false;
+
+        let clicked = 0;
+        CX.Humanizer.click = async () => { clicked++; };
+
+        const r = await O._gotoNextTaskTab();
+        check('★ 没有可见视频 → 判定在测验页 → 没有"下一个"（返回 false）',
+            r === false, String(r));
+        check('没有乱点', clicked === 0, `点了 ${clicked} 次`);
+    }
+
+    {
+        const { CX } = load();
+        const O = CX.Orchestrator;
+        const tabs = [
+            makeTab(1, '1 视频学习', '视频学习'),
+            makeTab(2, '2 章节测验', '章节测验'),
+        ];
+        O._findTaskTabs = () => tabs;
+        O._isTabActive = () => false;
+        CX.VideoModule._collectAllVideos = () => [{}];   // 有可见视频
+
+        let clicked = 0;
+        CX.Humanizer.click = async () => { clicked++; };
+
+        const r = await O._gotoNextTaskTab();
+        check('★ 有可见视频 → 判定在视频页 → 切到测验（true）', r === true, String(r));
+        check('点了测验标签', clicked === 1, `点了 ${clicked} 次`);
+    }
+
+    /* ---------- 3. 防抖 ---------- */
+    console.log('\n3. ★ 切任务点有 8 秒防抖（防止来回跳）');
+
+    {
+        const { CX } = load();
+        const O = CX.Orchestrator;
+        const tabs = [
+            makeTab(1, '1 视频学习', '视频学习'),
+            makeTab(2, '2 章节测验', '章节测验'),
+            makeTab(3, '3 章节测验', '章节测验'),
+        ];
+        O._findTaskTabs = () => tabs;
+        O._isTabActive = () => false;
+        CX.VideoModule._collectAllVideos = () => [{}];
+
+        let clicked = 0;
+        CX.Humanizer.click = async () => { clicked++; };
+
+        const r1 = await O._gotoNextTaskTab();
+        const r2 = await O._gotoNextTaskTab();      // 立刻再调 → 应被防抖拦下
+
+        check('第一次切换成功', r1 === true, String(r1));
+        check('★ 立刻再切会被防抖拦下（false）', r2 === false, String(r2));
+        check('★ 只点了一次', clicked === 1, `点了 ${clicked} 次`);
+    }
+
+    /* ---------- 4. 源码层面 ---------- */
+    console.log('\n4. 源码层面确认');
+
+    {
+        const codeOnly = src.split('\n')
+            .filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l))
+            .join('\n');
+
+        check('★ _gotoNextTaskTab 用可见视频判断',
+            /hasVideo = VideoModule\._collectAllVideos\(\)\.length > 0/.test(codeOnly));
+        check('★ 不再用 findVideo() 来猜',
+            !/_gotoNextTaskTab[\s\S]{0,1500}hasVideo = !!VideoModule\.findVideo/.test(codeOnly));
+        check('★ 有 8 秒防抖', codeOnly.includes('_lastTabSwitch'));
+        check('★ _isTabActive 会查子元素高亮',
+            /querySelector\('\.cur, \.active, \.on, \.selected, \.current'\)/.test(codeOnly));
+        check('★ _isTabActive 会查 aria-selected',
+            codeOnly.includes("aria-selected"));
+    }
+
+    console.log('\n' + '='.repeat(60));
+    console.log(`通过: ${passed}`);
+    console.log(`失败: ${failed}`);
+    if (failed) { console.log('\n有失败项'); process.exit(1); }
+    console.log('\n「自动下一节」回归验证通过 ✓');
+    process.exit(0);
+})();

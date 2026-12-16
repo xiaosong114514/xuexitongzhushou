@@ -48,6 +48,7 @@ const SUITES = [
     ['verify-noplayer.js', '非播放器帧安静退出（字幕桥接等）'],
     ['verify-popup.js', '视频弹题处理（跨帧查找 + 隐藏弹层继续播）'],
     ['verify-autosubmit.js', '自动提交开关（默认关 / 面板按钮 / 提交流程）'],
+    ['verify-nexttab.js', '自动下一节（高亮识别 / 可见视频推断 / 防抖）'],
 ];
 
 let totalPass = 0;
