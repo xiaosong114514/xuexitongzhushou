@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.44.0
+// @version      2.45.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -6906,6 +6906,11 @@
                         </button>
                     </div>
                     <div class="cx-row">
+                        <button class="cx-btn ghost" id="cx-autosubmit-toggle" data-act="autosubmit">
+                            📤 自动提交：关
+                        </button>
+                    </div>
+                    <div class="cx-row">
                         <button class="cx-btn danger" data-act="stop">■ 停止</button>
                     </div>
 
@@ -7047,7 +7052,8 @@
                 });
             }
 
-            // 自动提交开关已移除（改为人工提交）。
+            // 自动提交开关：按钮文字跟当前状态同步（v2.45）
+            this._refreshAutoSubmitUI();
 
             // 「取消假思考」开关
             const skipCb = panel.querySelector('#cx-skip-thinking');
@@ -7119,6 +7125,28 @@
 
             btn.textContent = this._autoOn ? '🤖 全自动：开' : '🤖 全自动：关';
             if (this._autoOn) {
+                btn.classList.add('active');
+                btn.style.background = '#3b6ef0';
+                btn.style.color = '#fff';
+            } else {
+                btn.classList.remove('active');
+                btn.style.background = '';
+                btn.style.color = '';
+            }
+        },
+
+        /** 【v2.45】同步「自动提交」按钮的显示 */
+        _refreshAutoSubmitUI() {
+            const panel = this.panel;
+            if (!panel) return;
+            let btn = null;
+            try { btn = panel.querySelector('#cx-autosubmit-toggle'); }
+            catch (e) { btn = null; }
+            if (!btn) return;
+
+            const on = !!CFG.behavior.autoSubmit;
+            btn.textContent = on ? '📤 自动提交：开' : '📤 自动提交：关';
+            if (on) {
                 btn.classList.add('active');
                 btn.style.background = '#3b6ef0';
                 btn.style.color = '#fff';
@@ -7498,11 +7526,6 @@
                     this.log('提交已交给人工 —— 请直接点学习通页面上的「提交」', 'warn');
                     break;
 
-                case 'autosubmit':
-                    // 【已下线】自动提交一并移除，避免误交卷。
-                    this.log('自动提交已移除 —— 请手动点学习通页面上的「提交」', 'warn');
-                    break;
-
                 case 'confirm-submit':
                     // 别的帧点了提交 → 确认弹窗可能飘到本帧文档里，
                     // 所以本帧也去找一遍确认按钮。
@@ -7538,6 +7561,22 @@
                         this._setAutoToggle(false);
                     }
                     break;
+                case 'autosubmit': {
+                    // 【v2.45】自动提交开关：答完测验自动点「提交」。
+                    //   关（默认）→ 只填答案，你自己点提交
+                    //   开       → 填完自动提交（含「确认提交?」二次确认弹窗）
+                    const on = !CFG.behavior.autoSubmit;
+                    CFG.behavior.autoSubmit = on;
+                    try { Store.set('autoSubmit', on); } catch (e) { /* 忽略 */ }
+                    this._refreshAutoSubmitUI();
+                    try { Frame.broadcast('autosubmit', { on }); } catch (e) { /* 忽略 */ }
+                    this.log(on
+                        ? '自动提交已开启：测验填完会自动点「提交」'
+                        : '自动提交已关闭：只填答案，提交由你自己点',
+                        on ? 'warn' : 'info');
+                    this.notify(on ? '自动提交已开启' : '自动提交已关闭', on ? 'warn' : 'info');
+                    break;
+                }
                 case 'stop':
                     this.log('已停止所有自动化', 'warn');
                     // 【关键】先广播到所有后代帧再停自己。
@@ -8121,6 +8160,10 @@
             if (CFG.behavior.autoQuiz && QuizModule.isQuizPage()) {
                 log.info('检测到测验页');
                 const r = await QuizModule.run();
+                // 【v2.45】本帧就能看到题目（测验在顶层文档）时，也要自动提交
+                if (r && CFG.behavior.autoSubmit) {
+                    await this._autoSubmitQuiz();
+                }
                 return r ? 'quiz' : false;
             }
 
@@ -8162,6 +8205,34 @@
          *
          * （视频不受影响：播完后仍会自动翻页，见 VideoModule。）
          */
+        /**
+         * 【v2.45】自动提交：把填好的答案交给学习通（含「确认提交?」二次弹窗）。
+         * 只在面板「自动提交」开关打开时才会走到。
+         * @returns {Promise<boolean>} 是否提交成功
+         */
+        async _autoSubmitQuiz() {
+            log.info('自动提交已开启 → 提交本次测验');
+            UI.setStatus('自动提交中…');
+            let ok = false;
+            try {
+                ok = await QuizModule.submitCurrent();
+            } catch (e) {
+                log.error('自动提交出错:', e && e.message);
+                ok = false;
+            }
+
+            if (ok) {
+                log.info('自动提交成功 ✓（可以在面板上关闭「自动提交」）');
+                UI.notify('已自动提交', 'success');
+                UI.setStatus('已自动提交');
+            } else {
+                log.warn('自动提交没成功 —— 请手动点「提交」');
+                UI.notify('自动提交没成功，请手动点提交', 'warn');
+                UI.setStatus('自动提交失败，请手动提交');
+            }
+            return ok;
+        },
+
         async afterQuizDone() {
             const s = QuizModule.stats;
 
@@ -8171,6 +8242,21 @@
                 total: s.total,
                 url: location.href,
             });
+
+            // 【v2.45】面板「自动提交」打开时：填完直接交卷
+            if (CFG.behavior.autoSubmit) {
+                const ok = await this._autoSubmitQuiz();
+                if (ok) {
+                    // 交卷后休息一下再请顶层翻页（等平台把结果页渲染出来）
+                    await sleep(1200);
+                    try { Frame.reportToTop('request-next', { from: 'auto-submit' }); }
+                    catch (e) { /* 忽略 */ }
+                    return true;
+                }
+                // 没提交成功 → 退回手动提示
+                UI.setStatus('待手动提交');
+                return false;
+            }
 
             log.info('章节测验已填完，脚本就此停下 —— '
                 + '请检查答案后自己点「提交」，再点「下一节」');
@@ -8480,7 +8566,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.44.0 已加载`);
+        log.info(`学习通自动化助手 v2.45.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
@@ -8574,6 +8660,12 @@
                 } else if (d.type === 'confirm-submit') {
                     // 别的帧点了提交 → 确认弹窗可能飘到本帧，这里也查一遍
                     QuizModule._confirmSubmitDialog(null).catch(() => { });
+
+                } else if (d.type === 'autosubmit') {
+                    // 【v2.45】顶层点了「自动提交」开关 → 各帧同步（答题在子帧里）
+                    const on = !!(d.payload && d.payload.on);
+                    CFG.behavior.autoSubmit = on;
+                    log.info(`自动提交已${on ? '开启' : '关闭'}（来自面板）`);
 
                 } else if (d.type === 'stop') {
                     // 【关键】停止指令必须传到 iframe ——

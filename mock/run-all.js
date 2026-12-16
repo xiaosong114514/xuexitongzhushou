@@ -47,6 +47,7 @@ const SUITES = [
     ['verify-tpcheck.js', '任务点完成状态辅助校验'],
     ['verify-noplayer.js', '非播放器帧安静退出（字幕桥接等）'],
     ['verify-popup.js', '视频弹题处理（跨帧查找 + 隐藏弹层继续播）'],
+    ['verify-autosubmit.js', '自动提交开关（默认关 / 面板按钮 / 提交流程）'],
 ];
 
 let totalPass = 0;

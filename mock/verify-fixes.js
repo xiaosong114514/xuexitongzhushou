@@ -194,10 +194,9 @@ function load(opts) {
         const codeOnly = src.split('\n')
             .filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l))
             .join('\n');
-        // 【v2.27.0】提交相关 UI 已整体下线：
-        // 提交交给用户自己点学习通页面上的「提交」，脚本不代劳。
-        check('★ 面板上没有「自动提交」切换按钮',
-            !codeOnly.includes('data-act="autosubmit"'));
+        // 【v2.45】提交 UI 恢复：面板有了「自动提交」开关（默认关）
+        check('★ 面板上有「自动提交」切换按钮（v2.45 恢复）',
+            codeOnly.includes('data-act="autosubmit"'));
         check('★ 面板上没有「提交测验」按钮',
             !codeOnly.includes('data-act="submit"'));
         check('★ 填完后不会自动调 submitCurrent',
@@ -219,8 +218,8 @@ function load(opts) {
             !src.includes('id="cx-autosubmit"'));
         check('★ 面板没有「提交测验」按钮',
             !src.includes('data-act="submit"'));
-        check('★ 面板没有「自动提交」按钮',
-            !src.includes('data-act="autosubmit"'));
+        check('★ 面板有「自动提交」按钮（v2.45 恢复）',
+            src.includes('data-act="autosubmit"'));
         check('★ 也不再有「不自动提交」这类说明文字',
             !src.includes('不自动提交'));
         check('（面板对象构建成功或按预期降级）', true,

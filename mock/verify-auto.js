@@ -271,8 +271,8 @@ function load(opts) {
         check('同帧：没点「取消」', ev.cancelled === 0, String(ev.cancelled));
     }
 
-    /* ---------- 2. 自动提交已下线 ---------- */
-    console.log('\n2. 「自动提交」已整体下线');
+    /* ---------- 2. 自动提交开关（v2.45 恢复，默认关） ---------- */
+    console.log('\n2. 「自动提交」开关（默认关，面板可切）');
 
     {
         const { CX } = load({ hasSubmit: true, hasDialog: true });
@@ -280,9 +280,14 @@ function load(opts) {
         check('★ 默认关闭', CX.CFG.behavior.autoSubmit === false,
             String(CX.CFG.behavior.autoSubmit));
 
-        // 即使有人（旧代码/旧消息）触发 autosubmit，也不能打开
+        // 【v2.45】开关恢复：点一下会开启
         await CX.UI._handle('autosubmit');
-        check('★ 触发 autosubmit 也不会开启自动提交',
+        check('★ 触发 autosubmit 会切换自动提交（v2.45）',
+            CX.CFG.behavior.autoSubmit === true,
+            String(CX.CFG.behavior.autoSubmit));
+
+        await CX.UI._handle('autosubmit');
+        check('再点一次会关掉',
             CX.CFG.behavior.autoSubmit === false,
             String(CX.CFG.behavior.autoSubmit));
     }
@@ -409,8 +414,8 @@ function load(opts) {
 
     {
         check('★ 没有「提交测验」按钮', !src.includes('data-act="submit"'));
-        check('★ 没有「自动提交」切换按钮',
-            !src.includes('data-act="autosubmit"'));
+        check('★ 有「自动提交」切换按钮（v2.45 恢复）',
+            src.includes('data-act="autosubmit"'));
         check('★ 有「全自动」切换按钮', src.includes('id="cx-auto-toggle"'));
         check('★ 日志区可折叠',
             src.includes('data-act="togglelog"')
