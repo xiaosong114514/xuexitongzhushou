@@ -197,6 +197,29 @@ function load() {
         check('★ 只点了一次', clicked === 1, `点了 ${clicked} 次`);
     }
 
+    /* ---------- 3.5 ★ 任务点编号不连续（1 / 2 / 8）也要能走到下一个 ---------- */
+    console.log('\n3.5 ★ 任务点编号不是 1,2,3…（1 视频 / 2 章节测验 / 8 阅读）');
+
+    {
+        const { CX } = load();
+        const O = CX.Orchestrator;
+        const tabs = [
+            makeTab(1, '1 视频学习', '视频学习'),
+            makeTab(2, '2 章节测验', '章节测验'),
+            makeTab(8, '8 阅读', '阅读'),
+        ];
+        O._findTaskTabs = () => tabs;
+        O._isTabActive = (t) => t.num === 2;   // 当前在「2 章节测验」
+
+        let clicked = 0;
+        CX.Humanizer.click = async () => { clicked++; };
+
+        const r = await O._gotoNextTaskTab();
+        check('★ 2 之后能找到「8 阅读」（不再当成最后一个）',
+            r === true, String(r));
+        check('★ 点了 1 次（阅读标签）', clicked === 1, `点了 ${clicked} 次`);
+    }
+
     /* ---------- 4. 源码层面 ---------- */
     console.log('\n4. 源码层面确认');
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.46.1
+// @version      2.46.2
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -6574,6 +6574,11 @@
                 return false;
             }
 
+            // 【v2.46.2】每次进入先把「被任务点拦下」标记归零。
+            // 否则「冷却中 / 正在翻页」这些提前 return 的分支会沿用上一次的 true，
+            // runAuto 就会误报「任务点未完成」，日志看着像闸门在拦，其实只是冷却。
+            this._lastBlockedByTaskPoint = false;
+
             // ---- 守卫 1：正在翻页 ----
             if (this._inFlight) {
                 log.info('翻页已在进行中，忽略重复请求');
@@ -8107,7 +8112,20 @@
                 log.info(`没看出高亮，按页面内容推断当前是「${guess.text}」`);
             }
 
-            const next = tabs.find(t => t.num === curNum + 1);
+            let next = tabs.find(t => t.num === curNum + 1);
+            if (!next) {
+                // 【v2.46.2】任务点编号不一定是 1,2,3… —— 学习通会把「8 阅读」
+                // 这种编号大的排在最后（实测：1 视频 / 2 章节测验 / 8 阅读）。
+                // 以前按 curNum + 1 找 → 2 → 3 找不到 → 以为"已到最后一个" →
+                // 阅读任务点永远走不到 → 任务点未完成 → 「下一节」被闸门永久拦住。
+                // 找不到 num+1 就按数组顺序往后挪一格。
+                const ci = tabs.findIndex(t => t.num === curNum);
+                if (ci >= 0 && ci + 1 < tabs.length) {
+                    next = tabs[ci + 1];
+                    log.info(`下一个任务点编号不是 ${curNum + 1}`
+                        + `（是 ${next.num}），按顺序切过去`);
+                }
+            }
             if (!next) {
                 log.info(`本章共 ${tabs.length} 个任务点，已到最后一个`);
                 return false;
@@ -8831,7 +8849,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.46.1 已加载`);
+        log.info(`学习通自动化助手 v2.46.2 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
