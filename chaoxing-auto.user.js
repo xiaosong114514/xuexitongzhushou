@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.45.5
+// @version      2.46.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -7727,10 +7727,10 @@
                     try {
                         await Orchestrator.runAuto();
                     } finally {
-                        // runAuto 自己结束（跑完/无任务/出错）时也要把开关弹回来，
-                        // 否则按钮会一直显示"开"
-                        this._setAutoToggle(false);
-                        try { Store.set('autoOn', false); } catch (e) { /* 忽略 */ }
+                        // 【v2.46】用户要求：点一次就一直常开，直到手动关闭。
+                        // 所以这里【不再】自动把开关弹回去 / 清持久化 ——
+                        // 只有「点全自动关掉」或「点停止」时才关。
+                        log.info('全自动循环结束（开关保持原样，点「停止」可关闭）');
                     }
                     break;
                 case 'autosubmit': {
@@ -7759,6 +7759,8 @@
                     Orc_stop();
                     VideoModule.stop();
                     this._setAutoToggle(false);     // 全自动开关也弹回来
+                    // 【v2.46】点「停止」= 用户主动关闭全自动 → 清掉持久化开关
+                    try { Store.set('autoOn', false); } catch (e) { /* 忽略 */ }
                     this.setStatus('已停止');
                     this.notify('所有自动化已停止（含子页面）', 'warn');
                     break;
@@ -8164,11 +8166,14 @@
 
             while (!Abort.isOn) {
                 // 超时保护
+                // 【v2.46】用户要求「点一下就一直常开，直到我关闭为止」：
+                // 到时间不再自动停 —— 只提醒一次，重置计时继续跑。
                 const elapsedMin = (Date.now() - this._startTime) / 60000;
                 if (elapsedMin > CFG.human.maxRunMinutes) {
-                    log.info(`已达到单次运行上限 ${CFG.human.maxRunMinutes} 分钟，自动停止`);
-                    UI.notify('已达运行时长上限，自动停止', 'warn');
-                    break;
+                    log.info(`已连续运行 ${CFG.human.maxRunMinutes} 分钟 —— `
+                        + '全自动保持开启（点「停止」才会关闭）');
+                    UI.notify('已到单次运行时长，全自动保持开启', 'info');
+                    this._startTime = Date.now();
                 }
 
                 const acted = await this.handleCurrentPage();
@@ -8225,15 +8230,17 @@
                                 await sleepAbortable(4000);
                                 continue;
                             }
-                            log.info('无法翻到下一页，全自动结束');
-                            UI.setStatus('已结束');
-                            break;
+                            log.warn('无法翻到下一页，5 秒后重试（全自动保持开启，点「停止」可退出）');
+                            UI.setStatus('重试中…');
+                            await sleepAbortable(5000);
+                            continue;
                         }
                         await Humanizer.pause(CFG.human.pageLoadMs);
                         continue;
                     }
-                    UI.setStatus('已结束');
-                    break;
+                    UI.setStatus('子帧处理中…（全自动仍在开，点「停止」可退出）');
+                    await sleepAbortable(3000);
+                    continue;
                 }
 
                 // ----------------------------------------------------------
@@ -8277,17 +8284,19 @@
                                 await sleepAbortable(4000);
                                 continue;
                             }
-                            log.info('无法翻到下一页，全自动结束');
-                            UI.setStatus('已结束');
-                            break;
+                            log.warn('无法翻到下一页，5 秒后重试（全自动保持开启，点「停止」可退出）');
+                            UI.setStatus('重试中…');
+                            await sleepAbortable(5000);
+                            continue;
                         }
                         await Humanizer.pause(CFG.human.pageLoadMs);
                         continue;
                     }
                     // timeout / stopped
-                    log.info('结束等待视频（' + r + '）');
-                    UI.setStatus('已结束');
-                    break;
+                    log.info('结束等待视频（' + r + '），全自动保持开启，稍后重试');
+                    UI.setStatus('重试中…');
+                    await sleepAbortable(5000);
+                    continue;
                 }
 
                 // ----------------------------------------------------------
@@ -8301,9 +8310,11 @@
                 // 用户反馈的「考试时不会自动点下一题」就是这个原因。
                 // ----------------------------------------------------------
                 if (acted === 'exam') {
-                    log.info('考试已逐屏作答完毕，脚本停下等你手动交卷');
+                    log.info('考试已逐屏作答完毕，脚本停下等你手动交卷（全自动仍然开着）');
                     UI.setStatus('考试待手动提交');
-                    break;
+                    // 【v2.46】不再结束循环：过一会儿再查（考试页没有动手的事就继续等）
+                    await sleepAbortable(8000);
+                    continue;
                 }
 
                 // 测验页：答完直接翻页
@@ -8317,9 +8328,11 @@
                         await sleepAbortable(4000);
                         continue;
                     }
-                    log.info('无法翻到下一页，全自动结束');
-                    UI.setStatus('已结束');
-                    break;
+                    // 【v2.46】翻页失败也不结束（用户要「常开到底」）→ 稍后重试
+                    log.warn('无法翻到下一页，5 秒后重试（全自动保持开启，点「停止」可退出）');
+                    UI.setStatus('重试中…');
+                    await sleepAbortable(5000);
+                    continue;
                 }
 
                 // 等新页面加载完
@@ -8809,7 +8822,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.45.5 已加载`);
+        log.info(`学习通自动化助手 v2.46.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
@@ -9082,8 +9095,8 @@
                 Orchestrator.runAuto().catch((e) => {
                     log.error('恢复全自动出错:', e && e.message);
                 }).finally(() => {
-                    UI._setAutoToggle(false);
-                    try { Store.set('autoOn', false); } catch (e2) { /* 忽略 */ }
+                    // 【v2.46】保持常开：不自动关按钮、不清持久化开关
+                    log.info('恢复的全自动循环结束（开关保持，点「停止」可关闭）');
                 });
             }
         } catch (e) { /* 忽略 */ }

@@ -269,7 +269,10 @@ function load(opts) {
         };
 
         const t0 = Date.now();
-        await O.runAuto();
+        // 【v2.46】runAuto 现在「常开」不会自己结束 —— 测试里跑一会儿就 Orc_stop
+        const pAuto = O.runAuto();
+        setTimeout(() => CX.Orc_stop(), 800);
+        await pAuto;
         const elapsed = Date.now() - t0;
 
         check('★ 进入了「等待视频播放完成」分支', waitedForVideo === true);
@@ -297,7 +300,9 @@ function load(opts) {
             return false;      // 第一次就返回 false → runAuto 结束
         };
 
-        await O.runAuto();
+        const pAuto2 = O.runAuto();
+        setTimeout(() => CX.Orc_stop(), 800);
+        await pAuto2;
 
         check('★ 测验页答完后调用了 Navigator.next()', nextCalled === 1,
             `实际 ${nextCalled} 次`);

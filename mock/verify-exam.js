@@ -359,7 +359,9 @@ function load(opts) {
         CX.Orchestrator.handleCurrentPage = async () => 'exam';
         CX.CFG.human.maxRunMinutes = 0.0005;
 
-        await CX.Orchestrator.runAuto();
+        const pAuto = CX.Orchestrator.runAuto();
+        setTimeout(() => CX.Orc_stop(), 600);
+        await pAuto;
 
         check('★ 考试后没有调用 Navigator.next()', navCalls === 0,
             `实际 ${navCalls} 次`);

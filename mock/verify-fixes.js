@@ -367,7 +367,9 @@ function load(opts) {
         CX.Navigator.next = async function () { selfNavigated++; return false; };
         CX.CFG.human.maxRunMinutes = 0.0005;
 
-        await CX.Orchestrator.runAuto();
+        const pAuto = CX.Orchestrator.runAuto();
+        setTimeout(() => CX.Orc_stop(), 800);
+        await pAuto;
 
         check('★ 走到了 delegated 分支', sawDelegated === true);
         check('★ 没有在顶层抢先翻页', selfNavigated === 0,

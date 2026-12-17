@@ -389,7 +389,9 @@ function load(opts) {
 
         // 把轮询间隔改小以便测试（sleepAbortable 固定 5s，这里靠超时退出）
         const t0 = Date.now();
-        await CX.Orchestrator.runAuto();
+        const pAuto1 = CX.Orchestrator.runAuto();
+        setTimeout(() => CX.Orc_stop(), 800);
+        await pAuto1;
         const elapsed = Date.now() - t0;
 
         check('★ 没有立刻退出（跑了至少几秒）', elapsed >= 500,
@@ -404,7 +406,9 @@ function load(opts) {
         CX.Orchestrator.handleCurrentPage = async () => { calls++; return false; };
         CX.CFG.human.maxRunMinutes = 0.03;
 
-        await CX.Orchestrator.runAuto();
+        const pAuto2 = CX.Orchestrator.runAuto();
+        setTimeout(() => CX.Orc_stop(), 800);
+        await pAuto2;
         check('★ handleCurrentPage 被反复调用（说明在轮询）',
             calls >= 1, `调用 ${calls} 次`);
     }

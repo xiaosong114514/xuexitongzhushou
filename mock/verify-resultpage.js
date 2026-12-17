@@ -238,7 +238,9 @@ function load(opts) {
         CX.CFG.human.maxRunMinutes = 0.02;
         CX.CFG.human.pageLoadMs = [1, 2];
 
-        await CX.Orchestrator.runAuto();
+        const pAuto = CX.Orchestrator.runAuto();
+        setTimeout(() => CX.Orc_stop(), 800);
+        await pAuto;
         check('★ 调用了 Navigator.next', nextCalled >= 1,
             `next 被调 ${nextCalled} 次`);
     }

@@ -232,6 +232,14 @@ function load() {
             /被弹窗拦住[\s\S]{0,300}_lastBlockedByTaskPoint = true/.test(codeOnly));
         check('★ 预先存在的弹窗也标记',
             /已处理「任务点未完成」弹窗[\s\S]{0,300}_lastBlockedByTaskPoint = true/.test(codeOnly));
+        // 【v2.46】全自动「常开」：不再因为失败而结束循环
+        check('★ 不再有「全自动结束」的 break',
+            !codeOnly.includes('无法翻到下一页，全自动结束')
+            && !codeOnly.includes('已达到单次运行上限'));
+        check('★ 运行时长到点只提醒、不结束',
+            codeOnly.includes('全自动保持开启（点「停止」才会关闭）'));
+        check('★ 循环结束不再自动关开关',
+            !/runAuto\(\)[\s\S]{0,200}_setAutoToggle\(false\)/.test(codeOnly));
     }
 
     /* ---------- 5. 隐藏标签页里的视频判为不可见（v2.45.3） ---------- */
