@@ -263,6 +263,12 @@ function load() {
             codeOnly.includes('全自动保持开启（点「停止」才会关闭）'));
         check('★ 循环结束不再自动关开关',
             !/runAuto\(\)[\s\S]{0,200}_setAutoToggle\(false\)/.test(codeOnly));
+        // 【v2.47】任务点记账延迟 → 自动刷一次页面
+        check('★ 有「刷新同步任务点」的兜底', codeOnly.includes('_maybeReloadForPendingTP('));
+        check('★ 视频播完等 20 秒后会自动刷新',
+            /_maybeReloadForPendingTP\('视频播完等任务点'\)/.test(codeOnly));
+        check('★ 同一页 3 分钟内只刷一次',
+            codeOnly.includes('last.url === location.href && now - last.at < 180000'));
     }
 
     /* ---------- 5. 隐藏标签页里的视频判为不可见（v2.45.3） ---------- */

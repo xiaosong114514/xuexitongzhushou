@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.46.2
+// @version      2.47.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -5854,6 +5854,15 @@
                     UI.setStatus('等待任务点确认…');
                 }
 
+                // 【v2.47】等 20 秒还没确认 —— 学习通偶尔要刷新一次页面才会
+                // 把「任务点已完成」画出来（实测手动 F5 就好了）。
+                // 这里自动刷一次，刷新后 boot 读 autoOn 自己恢复全自动。
+                if (st.known && st.pending && Date.now() - start > 20000) {
+                    if (Orchestrator._maybeReloadForPendingTP('视频播完等任务点')) {
+                        return 'pending';
+                    }
+                }
+
                 if (Date.now() - start > limit) {
                     let ended = false;
                     try {
@@ -6479,6 +6488,42 @@
          * ------------------------------------------------------------------
          * @returns {'pass'|'switched'|'blocked'}
          */
+        /**
+         * 【v2.47】任务点记账延迟 → 自动刷一次页面同步。
+         * ------------------------------------------------------------------
+         * 实测：视频明明播完了，页面上「任务点」还挂着「未完成」，
+         * 手动 F5 一下它就变成「已完成」了（学习通的延迟记账）。
+         * 这里让脚本自己刷：同一个 URL 3 分钟内只自动刷一次，避免刷死循环。
+         * 刷新后 boot 会读 autoOn 持久化，全自动自己接着跑。
+         */
+        _maybeReloadForPendingTP(reason) {
+            try {
+                if (typeof sessionStorage === 'undefined') return false;
+                const key = 'cx_tp_reload';
+                const now = Date.now();
+                let last = null;
+                try { last = JSON.parse(sessionStorage.getItem(key) || 'null'); }
+                catch (e) { last = null; }
+                if (last && last.url === location.href && now - last.at < 180000) {
+                    return false;
+                }
+                try {
+                    sessionStorage.setItem(key, JSON.stringify({ url: location.href, at: now }));
+                } catch (e) { /* 忽略 */ }
+
+                log.warn('平台还没把任务点记上（' + (reason || '') + '）'
+                    + '—— 自动刷新页面同步一次（同一页 3 分钟内只刷一次）');
+                UI.setStatus('刷新以同步任务点…');
+                UI.notify('任务点还没记上，自动刷新一下同步', 'info');
+                setTimeout(() => {
+                    try { location.reload(); } catch (e) { /* 忽略 */ }
+                }, 900);
+                return true;
+            } catch (e) {
+                return false;
+            }
+        },
+
         async _taskPointGate() {
             if (CFG.behavior.taskPointGate === false) return 'pass';
 
@@ -8849,7 +8894,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.46.2 已加载`);
+        log.info(`学习通自动化助手 v2.47.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

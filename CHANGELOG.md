@@ -1955,3 +1955,20 @@ return visible.length ? visible : alive;   // 一个都看不见时退回全部
 **验证**：`verify-nexttab.js` 加 2 项（1/2/8 编号 → 2 之后能切到 8）。
 全量 38 套件 1086 项，全绿。
 ---
+
+### 55. 视频看完、任务点没立刻变「已完成」→ 自动刷一次页面（v2.47.0）
+
+**用户反馈**：有时看完视频点下一节，视频任务点没马上变成完成状态，手动刷新一次才变。
+
+**根因**：学习通的「任务点已完成」是延迟记账 —— 视频播完页面上还挂着未完成，
+`_confirmTaskPoint()` 会一直等（默认 90 秒），等不到就倒回去重看，全程没有同步动作。
+
+**修法**：新增 `Orchestrator._maybeReloadForPendingTP()`：
+
+- `_confirmTaskPoint()` 在「视频已播完、任务点仍 pending」等 20 秒后 → 自动 `location.reload()`
+- `sessionStorage['cx_tp_reload']` 记 (url, 时间)，**同一页 3 分钟内只自动刷一次**，避免刷死循环
+- 刷新后 boot 读 `Store.autoOn` → 全自动自己恢复运行，任务点已同步成完成 → 正常翻页
+
+**验证**：`verify-nexttab.js` 加 3 项（兜底存在 / 20 秒触发 / 3 分钟防重复）。
+全量 38 套件 1089 项，全绿。
+---
