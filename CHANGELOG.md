@@ -1802,3 +1802,32 @@ videojs 没点播放 → duration = NaN → _videoQueue() 空
 `verify-autosubmit.js` 加 2 项（autoOn 持久化）。
 全量 38 套件 1061 项，全绿。
 ---
+
+### 49. 「下一节点不了」+ 状态栏卡在「视频播放中… 0%」（v2.45.3）
+
+**实测日志**：页面已经是「已交卷的批阅结果」，但状态栏还写着
+`视频播放中… 0%` —— 说明脚本把**隐藏标签页里的视频**当成了正在播。
+
+**三处修**：
+
+1. **`_isVisibleVideo` 只按尺寸判断不够**：`visibility:hidden` 的元素尺寸
+   照常，学习通切任务点标签正是这么隐藏的。现在同时看：
+   - `getComputedStyle` 的 `display / visibility`
+   - `offsetParent === null`（祖先 display:none，position:fixed 除外）
+   - iframe 链上每一层都这样查
+
+2. **`_videoBlockingNow()` 的兜底绕过了可见性**：
+   - `_unfinishedVideosDeep()` 现在也过滤不可见的
+   - `_videojsPlayer()` 兜底只在页面上**一个 `<video>` 都找不到**时才用
+
+3. **任务点未完成、人在测验标签上 → 切回视频标签**
+   新增 `_gotoVideoTaskTab()`：闸门拦住翻页时，如果当前在「章节测验」
+   标签、本章还有「视频」标签，就切回去播（之前只找"下一个"标签，
+   已经到最后一个就卡死了 → 就是"下一节点不了"）
+
+4. 附带：`_tick` 发现当前视频不可见了就停止监控；手动关闭全自动时
+   清掉持久化的 `autoOn`（之前只清内存，刷新后又被恢复）
+
+**验证**：`verify-nexttab.js` 加 9 项（visiblity:hidden、切回视频标签等）。
+全量 38 套件 1070 项，全绿。
+---

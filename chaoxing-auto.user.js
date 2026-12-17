@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.45.2
+// @version      2.45.3
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -5056,12 +5056,50 @@
                 if (!r || (Number(r.width) || 0) < 20 || (Number(r.height) || 0) < 20) {
                     return false;
                 }
+
+                // 【v2.45.3】光看尺寸不够：`visibility:hidden`（以及被别的层盖住）
+                // 时元素仍然有正常尺寸。学习通切换任务点标签用的就是这类隐藏，
+                // 于是隐藏标签里的视频被判成"可见在播" → 一直拦截翻页。
+                // 这里再查一次计算样式 + offsetParent。
+                try {
+                    const vdoc = v.ownerDocument;
+                    const vwin = vdoc && vdoc.defaultView;
+                    if (vwin && typeof vwin.getComputedStyle === 'function') {
+                        const cs = vwin.getComputedStyle(v);
+                        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) {
+                            return false;
+                        }
+                    }
+                    if (v.offsetParent === null && v.parentElement) {
+                        // 祖先有 display:none（position:fixed 的除外）
+                        let cs2 = null;
+                        try { cs2 = vwin.getComputedStyle(v); } catch (e) { cs2 = null; }
+                        if (!cs2 || cs2.position !== 'fixed') return false;
+                    }
+                } catch (e) { /* 忽略 */ }
+
                 let w = v.ownerDocument && v.ownerDocument.defaultView;
                 let guard = 0;
                 while (w && w !== window && guard++ < 8) {
                     let fe = null;
                     try { fe = w.frameElement; } catch (e) { fe = null; }
                     if (!fe) break;
+
+                    // iframe 自身被隐藏（display:none / visibility:hidden / 祖先隐藏）
+                    try {
+                        const fdoc = fe.ownerDocument;
+                        const fwin = fdoc && fdoc.defaultView;
+                        if (fwin && typeof fwin.getComputedStyle === 'function') {
+                            const fcs = fwin.getComputedStyle(fe);
+                            if (fcs && (fcs.display === 'none' || fcs.visibility === 'hidden')) {
+                                return false;
+                            }
+                            if (fe.offsetParent === null && fcs && fcs.position !== 'fixed') {
+                                return false;
+                            }
+                        }
+                    } catch (e) { /* 忽略 */ }
+
                     let fr = null;
                     try {
                         fr = fe.getBoundingClientRect ? fe.getBoundingClientRect() : null;
@@ -5392,17 +5430,26 @@
                 // 否则顶层帧会以为"没有视频"，提前翻页 / 放行闸门。
                 if (!this._collectOwnVideos().length) {
                     for (const v of this._unfinishedVideosDeep()) {
+                        // 【v2.45.3】隐藏标签页里的视频不算"还在播" ——
+                        // 否则在测验/批阅页看到隐藏的视频任务点，就一直被拦住。
+                        if (!this._isVisibleVideo(v)) continue;
                         const d = Number(v.duration) || 0;
                         if (d > 10 || Number(v.currentTime) > 0) return true;
                     }
                 }
 
                 // 元素扫描不到时，用播放器实例兜底
-                const p = this._videojsPlayer();
-                if (p) {
-                    const d = Number(p.duration()) || 0;
-                    const t = Number(p.currentTime()) || 0;
-                    if (d > 10 && t < d - 1.5) return true;
+                // 【v2.45.3】只要页面上还能找到任何 <video>，就不要用播放器实例兜底 ——
+                // 否则隐藏标签里的那个 player 会把闸门永久卡住。
+                let anyVideoEls = [];
+                try { this._collectVideos(document, anyVideoEls, 0, 4); } catch (e) { anyVideoEls = []; }
+                if (!anyVideoEls.length) {
+                    const p = this._videojsPlayer();
+                    if (p) {
+                        const d = Number(p.duration()) || 0;
+                        const t = Number(p.currentTime()) || 0;
+                        if (d > 10 && t < d - 1.5) return true;
+                    }
                 }
             } catch (e) { /* 忽略 */ }
 
@@ -6029,6 +6076,17 @@
             const v = this.video;
             if (!v || this._stopped) return;
 
+            // 【v2.45.3】播放器已经不可见（切到别的任务点标签、或者 iframe 被隐藏）
+            // → 它不再"在播"，停止监控。否则顶层会一直把它当"还在播的视频"，
+            // 闸门不放行 → 「下一节点不了」。
+            try {
+                if (this._isVisibleVideo && !this._isVisibleVideo(v)) {
+                    log.info('视频已不可见（切到别的任务点/标签了）→ 停止监控');
+                    this.stop({ keepPlaying: true });
+                    return;
+                }
+            } catch (e) { /* 忽略 */ }
+
             // 0. 播放器已经不在文档里（换页/换任务点了）→ 停止监控。
             //    【为什么】换页后旧的 <video> 元素被移除，currentTime 永远
             //    不动，于是每 20 秒刷一条「播放停滞约 20 秒」——
@@ -6406,6 +6464,20 @@
             }
 
             // 没得切 → 拦下这次翻页，并把本节视频拉起来接着做
+            // 【v2.45.3】但没有"下一个"任务点时，很可能当前在测验标签、本章还有
+            // 视频标签没做 —— 这时要切回视频标签去播，否则会卡在测验标签上
+            // （用户报的「下一节点不了」）。
+            try {
+                const back = await Orchestrator._gotoVideoTaskTab();
+                if (back) {
+                    log.info('已切回视频任务点，本次不翻页');
+                    this.bumpEpoch('任务点未完成，切回视频');
+                    return 'switched';
+                }
+            } catch (e) {
+                log.debug('切回视频任务点失败:', e.message);
+            }
+
             this._lastBlockedByTaskPoint = true;
             UI.notify('任务点未完成，已阻止切章（先把本节做完）', 'warn');
 
@@ -7558,6 +7630,9 @@
                     if (this._autoOn) {
                         this.log('关闭全自动', 'warn');
                         this._setAutoToggle(false);
+                        // 【v2.45.3】手动关掉时也要清掉持久化的开关 ——
+                        // 否则刷新后又被自动恢复成"开"。
+                        try { Store.set('autoOn', false); } catch (e) { /* 忽略 */ }
                         Frame.broadcast('stop');
                         Orc_stop();
                         VideoModule.stop();
@@ -7962,6 +8037,42 @@
             log.info(`本章还有下一个任务点「${next.text}」，切过去继续处理`);
             UI.setStatus(`切换到 ${next.text}`);
             await Humanizer.click(next.el);
+            await Humanizer.pause([2500, 4000]);
+            return true;
+        },
+
+        /**
+         * 【v2.45.3】切到本帧的【视频/音频】任务点标签。
+         * ------------------------------------------------------------------
+         * 场景：章节里「1 视频 / 2 章节测验」。测验做完了要翻下一节时，
+         * 闸门发现任务点未完成（视频还没看）→ 拦住。但这时：
+         *   · 当前已经在「2 章节测验」标签上，`_gotoNextTaskTab()` 找不到 3
+         *   · `_keepVideoGoing()` 去 run() 视频，可视频iframe是隐藏的 → 找不到播放器
+         * 结果就是用户说的「下一节点不了」——卡在测验标签上。
+         *
+         * 这里补一步：任务点没完成、当前又不在视频标签时，切回视频标签去播。
+         */
+        async _gotoVideoTaskTab() {
+            const tabs = this._findTaskTabs();
+            if (tabs.length < 2) return false;
+
+            const videoTab = tabs.find(t => /视频|音频/.test(t.kind));
+            if (!videoTab) return false;
+
+            const active = tabs.find(t => this._isTabActive(t));
+            if (active && active.num === videoTab.num) return false;   // 已经在视频标签上
+
+            // 防抖：8 秒内不重复切同一个标签
+            const now = Date.now();
+            if (this._lastTabSwitch && this._lastTabSwitch.num === videoTab.num
+                && now - this._lastTabSwitch.at < 8000) {
+                return false;
+            }
+            this._lastTabSwitch = { num: videoTab.num, at: now };
+
+            log.info(`任务点未完成 —— 切回视频任务点「${videoTab.text}」`);
+            UI.setStatus(`切换到 ${videoTab.text}`);
+            await Humanizer.click(videoTab.el);
             await Humanizer.pause([2500, 4000]);
             return true;
         },
@@ -8620,7 +8731,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.45.2 已加载`);
+        log.info(`学习通自动化助手 v2.45.3 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

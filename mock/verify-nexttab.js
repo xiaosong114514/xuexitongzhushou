@@ -214,6 +214,77 @@ function load() {
             /querySelector\('\.cur, \.active, \.on, \.selected, \.current'\)/.test(codeOnly));
         check('★ _isTabActive 会查 aria-selected',
             codeOnly.includes("aria-selected"));
+        check('★ 有 _gotoVideoTaskTab（任务点未完成时切回视频标签）',
+            codeOnly.includes('_gotoVideoTaskTab('));
+        check('★ 闸门里会切回视频任务点',
+            /_gotoVideoTaskTab\(\)[\s\S]{0,200}return 'switched'/.test(codeOnly));
+        check('★ _isVisibleVideo 认 visibility:hidden',
+            codeOnly.includes('visibility === \'hidden\''));
+        check('★ 不可见的视频不算"在播"',
+            /_unfinishedVideosDeep\(\)[\s\S]{0,200}_isVisibleVideo/.test(codeOnly));
+    }
+
+    /* ---------- 5. 隐藏标签页里的视频判为不可见（v2.45.3） ---------- */
+    console.log('\n5. ★ visibility:hidden 的视频判为不可见');
+
+    {
+        const { CX } = load();
+        const VM = CX.VideoModule;
+
+        const hiddenWin = {
+            getComputedStyle: () => ({ display: 'block', visibility: 'hidden' }),
+        };
+        const vHidden = {
+            getBoundingClientRect: () => ({ width: 800, height: 400 }),
+            ownerDocument: { defaultView: hiddenWin },
+            offsetParent: {},
+            parentElement: {},
+        };
+        check('★ visibility:hidden → 不可见',
+            VM._isVisibleVideo(vHidden) === false);
+
+        const shownWin = {
+            getComputedStyle: () => ({ display: 'block', visibility: 'visible', position: 'static' }),
+            frameElement: null,
+        };
+        const vShown = {
+            getBoundingClientRect: () => ({ width: 800, height: 400 }),
+            ownerDocument: { defaultView: shownWin },
+            offsetParent: {},
+            parentElement: {},
+        };
+        check('★ visibility:visible → 可见',
+            VM._isVisibleVideo(vShown) === true);
+    }
+
+    /* ---------- 6. 切回视频任务点 ---------- */
+    console.log('\n6. ★ _gotoVideoTaskTab：当前在测验标签 → 切回视频标签');
+
+    {
+        const { CX } = load();
+        const O = CX.Orchestrator;
+        const tabs = [
+            makeTab(1, '1 视频学习', '视频学习'),
+            makeTab(2, '2 章节测验', '章节测验'),
+        ];
+        O._findTaskTabs = () => tabs;
+        O._isTabActive = (t) => t.num === 2;   // 当前在测验标签
+
+        let clicked = 0;
+        CX.Humanizer.click = async () => { clicked++; };
+
+        const r = await O._gotoVideoTaskTab();
+        check('★ 切回视频标签成功', r === true, String(r));
+        check('★ 点了 1 次', clicked === 1, `点了 ${clicked} 次`);
+    }
+
+    {
+        const { CX } = load();
+        const O = CX.Orchestrator;
+        const tabs = [makeTab(1, '1 视频学习', '视频学习')];
+        O._findTaskTabs = () => tabs;
+        O._isTabActive = () => true;
+        check('只有一个标签时返回 false', await O._gotoVideoTaskTab() === false);
     }
 
     console.log('\n' + '='.repeat(60));
