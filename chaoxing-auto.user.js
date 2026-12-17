@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.45.3
+// @version      2.45.4
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -6583,6 +6583,9 @@
                 const dialogHandled = await this._handleUnfinishedDialog();
                 if (dialogHandled) {
                     log.warn('已处理「任务点未完成」弹窗，本次不翻页（避免跳错章节）');
+                    // 【v2.45.4】这是"任务点未完成"拦下的 —— 标记一下，
+                    // 让全自动继续轮询/去补任务点，而不是直接"结束"。
+                    this._lastBlockedByTaskPoint = true;
                     return false;
                 }
 
@@ -6633,6 +6636,8 @@
                 const lateDialog = await this._waitAndHandleDialog(6000);
                 if (lateDialog) {
                     log.warn('点「下一节」被弹窗拦住，已取消跳转并留在本章');
+                    // 【v2.45.4】同上：让全自动继续轮询，别因此"结束"。
+                    this._lastBlockedByTaskPoint = true;
                     return false;
                 }
 
@@ -6693,33 +6698,49 @@
                 log.warn('检测到「任务点未完成」弹窗 —— 说明当前章节还没学完');
 
                 // 找「去学习」按钮（优先），避免点到「下一节」
-                const GO = ['去学习', '继续学习', '去完成'];
-                let goBtn = null;
+                // 【v2.45.4】把匹配放宽：用 includes（按钮文字常带空格/图标），
+                // 多几个常见说法，并加"常见弹层容器 / 整个文档"的兜底查找。
+                // 之前是精确相等 + 只往上找 6 层，找不到就卡住 →
+                // 「下一节」永久点不了 + 全自动结束。
+                const GO = ['去学习', '继续学习', '去完成', '去观看', '继续观看'];
 
-                // 【重要】不能只在 dialog.parentElement 里找按钮。
-                // 实际结构常常是：
-                //   <div class="popDiv">
-                //     <div class="popWord"><p>…是否去完成？</p></div>
-                //     <div class="popBottom"><a>去学习</a><a>下一节</a></div>
-                //   </div>
-                // 文本的父元素是 .popWord，而按钮在兄弟节点 .popBottom 里，
-                // 只搜 parentElement 是找不到「去学习」的。
-                //
-                // 所以从文本元素往上逐层找：
-                // 第一个「同时包含文本和去学习按钮」的祖先就是弹窗容器。
+                const findGo = (root) => {
+                    let bs = [];
+                    try { bs = root.querySelectorAll('a, button, div, span'); }
+                    catch (e) { bs = []; }
+                    for (const b of bs) {
+                        let t = '';
+                        try { t = (b.textContent || '').trim(); } catch (e) { continue; }
+                        if (!t || t.length > 12) continue;
+                        if (!GO.some(k => t.includes(k))) continue;
+                        try { if (!isVisible(b)) continue; } catch (e) { continue; }
+                        return b;
+                    }
+                    return null;
+                };
+
+                let goBtn = null;
                 let container = dialog;
                 for (let up = 0; up < 6 && container; up++) {
-                    let hit = null;
-                    try {
-                        const btns = container.querySelectorAll('a, button, div, span');
-                        for (const b of btns) {
-                            const t = (b.textContent || '').trim();
-                            if (GO.includes(t) && isVisible(b)) { hit = b; break; }
-                        }
-                    } catch (e) { hit = null; }
-
-                    if (hit) { goBtn = hit; break; }
+                    goBtn = findGo(container);
+                    if (goBtn) break;
                     container = container.parentElement;
+                }
+
+                if (!goBtn) {
+                    try {
+                        const boxes = document.querySelectorAll(
+                            '.aui_state_focus, .aui_state_highlight, .aui_state_box, '
+                            + '.layui-layer, .layui-layer-btn, .popDiv, .popBox, '
+                            + '[class*="dialog"], [class*="modal"], [class*="pop"]');
+                        for (const box of boxes) {
+                            goBtn = findGo(box);
+                            if (goBtn) break;
+                        }
+                    } catch (e) { /* 忽略 */ }
+                }
+                if (!goBtn) {
+                    try { goBtn = findGo(document); } catch (e) { goBtn = null; }
                 }
 
                 if (goBtn) {
@@ -6749,6 +6770,17 @@
                     await VideoModule.restartFromStart();
                     return true;
                 }
+
+                // 方便排查：把页面上的按钮文字打出来
+                try {
+                    const seen = new Set();
+                    document.querySelectorAll('a, button, input[type="button"], input[type="submit"]')
+                        .forEach(b => {
+                            const t = (b.textContent || b.value || '').trim();
+                            if (t && t.length <= 16) seen.add(t);
+                        });
+                    log.warn('页面上的按钮文字：[' + Array.from(seen).slice(0, 15).join(' / ') + ']');
+                } catch (e) { /* 忽略 */ }
 
                 log.warn('弹窗里没找到「去学习」，本次不翻页以免跳错章节');
                 return true;
@@ -8731,7 +8763,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.45.3 已加载`);
+        log.info(`学习通自动化助手 v2.45.4 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

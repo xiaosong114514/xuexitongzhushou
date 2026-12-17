@@ -222,6 +222,16 @@ function load() {
             codeOnly.includes('visibility === \'hidden\''));
         check('★ 不可见的视频不算"在播"',
             /_unfinishedVideosDeep\(\)[\s\S]{0,200}_isVisibleVideo/.test(codeOnly));
+        // 【v2.45.4】「任务点未完成」弹窗：按钮文字用 includes 匹配 + 兜底查找；
+        // 处理完要标 _lastBlockedByTaskPoint，否则 runAuto 会直接"结束"
+        check('★ 弹窗按钮用 includes 匹配',
+            /GO\.some\(k => t\.includes\(k\)\)/.test(codeOnly));
+        check('★ 弹窗按钮有整页兜底查找',
+            /goBtn = findGo\(document\)/.test(codeOnly));
+        check('★ 弹窗拦住后标记"被任务点拦下"',
+            /被弹窗拦住[\s\S]{0,300}_lastBlockedByTaskPoint = true/.test(codeOnly));
+        check('★ 预先存在的弹窗也标记',
+            /已处理「任务点未完成」弹窗[\s\S]{0,300}_lastBlockedByTaskPoint = true/.test(codeOnly));
     }
 
     /* ---------- 5. 隐藏标签页里的视频判为不可见（v2.45.3） ---------- */
