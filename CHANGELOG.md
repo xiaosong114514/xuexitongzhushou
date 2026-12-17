@@ -1775,3 +1775,30 @@ URL: https://mooc-res.chaoxing.com/ananas/modules/video/subtitle-bridge.html?v=�
 **验证**：新增 `mock/verify-nexttab.js`（17 项）。
 全量 38 套件 1057 项，全绿。
 ---
+
+### 48. 视频卡在「黑屏 + 播放键」，不会自动点开始（v2.45.2）
+
+**现象**：有时视频停在大播放键那一屏，脚本不点它；睡觉时这样卡了一整晚。
+
+**根因 1（主因）**：`_videoQueue()` 只收 `duration > 0` 的视频，而学习通的
+videojs 在**点播放之前** `duration` 常常是 `NaN`（没拉元数据）：
+
+```
+videojs 没点播放 → duration = NaN → _videoQueue() 空
+  → _pickActiveVideo() 返回 null → waitFor 死等 20 秒 → 「未找到播放器元素」→ 放弃
+  → 黑屏 + 播放键，没人点 → 永远卡住
+```
+
+**修法**：`_pickActiveVideo()` 在队列为空时退回"不要求时长"的候选，
+先拿到播放器去点它（`_collectAllVideos()` / `_collectOwnVideos()`）。
+
+**根因 2（睡觉没播）**：`全自动` 开关只在内存里（`_autoOn`），
+学习通翻下一节常常**整页刷新** → 开关丢了 → 停下来。
+
+**修法**：把 `autoOn` 写进 Store；顶层启动时如果上次没关就自动恢复运行
+（点「停止」或 runAuto 自然结束时清掉）。
+
+**验证**：`verify-queue.js` 加 2 项（duration=NaN 仍能选中）；
+`verify-autosubmit.js` 加 2 项（autoOn 持久化）。
+全量 38 套件 1061 项，全绿。
+---

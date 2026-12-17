@@ -213,6 +213,10 @@ function load() {
             /d\.type === 'autosubmit'[\s\S]{0,200}CFG\.behavior\.autoSubmit = on/.test(codeOnly));
         check('★ 提交失败会退回手动提示',
             codeOnly.includes('自动提交没成功'));
+
+        // 【v2.45.2】全自动开关也持久化，翻页刷新后自动恢复
+        check('★ 全自动开关写入 Store', codeOnly.includes("Store.set('autoOn'"));
+        check('★ 启动时读 Store 恢复全自动', codeOnly.includes("Store.get('autoOn'"));
     }
 
     console.log('\n' + '='.repeat(60));

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.45.1
+// @version      2.45.2
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -5473,9 +5473,24 @@
          */
         _pickActiveVideo() {
             const queue = this._videoQueue();
-            // 【v2.40】本帧没有视频就返回 null —— 不要退回递归 findVideo()，
-            // 否则顶层帧会去接管子帧里的播放器，两个管理器互相抢。
-            if (!queue.length) return this._pickOwnVideo();
+
+            // 【v2.45.2】关键修复：duration 还没读出来时不能直接返回 null。
+            //
+            // 学习通的 videojs 播放器在「点开播放之前」duration 常常是 NaN
+            // （preload 没拉元数据）。而 _videoQueue() 只收 duration > 0 的，
+            // 于是队列为空 → 老逻辑返回 null → run() 里 waitFor 死等 20 秒 →
+            // 「未找到播放器元素」→ 放弃。界面上就是**黑屏 + 播放键**，
+            // 人又没点它 → 永远卡住（用户报的「不能自动点击开始播放」）。
+            //
+            // 所以：队列为空时退回"不要求时长"的候选，先拿到播放器去点它。
+            let any = [];
+            try {
+                any = Frame.isTop() ? this._collectAllVideos() : this._collectOwnVideos();
+            } catch (e) { any = []; }
+            if (!queue.length) {
+                if (any.length) return any[0];
+                return this._pickOwnVideo();
+            }
 
             const cur = this.video;
 
@@ -7553,12 +7568,16 @@
 
                     this.log('启动全自动模式');
                     this._setAutoToggle(true);
+                    // 【v2.45.2】全自动开关持久化：翻下一节通常整页刷新，
+                    // 内存里的开关会丢 —— 用户睡一觉起来发现「没在播」就是这个。
+                    try { Store.set('autoOn', true); } catch (e) { /* 忽略 */ }
                     try {
                         await Orchestrator.runAuto();
                     } finally {
                         // runAuto 自己结束（跑完/无任务/出错）时也要把开关弹回来，
                         // 否则按钮会一直显示"开"
                         this._setAutoToggle(false);
+                        try { Store.set('autoOn', false); } catch (e) { /* 忽略 */ }
                     }
                     break;
                 case 'autosubmit': {
@@ -8601,7 +8620,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.45.1 已加载`);
+        log.info(`学习通自动化助手 v2.45.2 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
@@ -8863,6 +8882,22 @@
             log.error('自动检测流程出错:', e);
             UI.notify('出错: ' + e.message, 'error');
         }
+
+        // 【v2.45.2】上次全自动还开着 → 刷新/翻页后自动恢复。
+        // 学习通翻下一节常常是整页刷新，内存里的开关会丢；
+        // 不恢复的话，睡觉时播完一节就停在那了。
+        try {
+            if (Store.get('autoOn', false)) {
+                log.info('检测到上次「全自动」没关 —— 自动恢复运行');
+                UI._setAutoToggle(true);
+                Orchestrator.runAuto().catch((e) => {
+                    log.error('恢复全自动出错:', e && e.message);
+                }).finally(() => {
+                    UI._setAutoToggle(false);
+                    try { Store.set('autoOn', false); } catch (e2) { /* 忽略 */ }
+                });
+            }
+        } catch (e) { /* 忽略 */ }
     }
 
     // 暴露到全局便于控制台调试

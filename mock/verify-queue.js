@@ -305,7 +305,22 @@ function load(opts) {
             all.length === 1 && all[0] === a, `共 ${all.length} 个`);
     }
 
-    /* ---------- 6. 源码层面 ---------- */
+    /* ---------- 6.5 duration 未知时也要能选中播放器（v2.45.2） ---------- */
+    console.log('\n6.5 ★ duration 还没读出来（NaN）时也要能选中播放器（v2.45.2）');
+
+    {
+        const a = makeVideo({ id: 'X', duration: NaN });
+        const { CX } = load({ ownVideos: [], childVideos: [[a]], isTop: true });
+        const VM = CX.VideoModule;
+
+        check('_videoQueue 排除 NaN 时长（旧行为不变）',
+            VM._videoQueue().length === 0, `${VM._videoQueue().length} 个`);
+        check('★ duration 未知时 _pickActiveVideo 仍然返回它',
+            VM._pickActiveVideo() === a,
+            VM._pickActiveVideo() ? VM._pickActiveVideo().id : 'null');
+    }
+
+    /* ---------- 7. 源码层面 ---------- */
     console.log('\n6. 源码层面确认');
 
     {
