@@ -205,6 +205,14 @@ function load(opts) {
         check('★ 有 skipVideoPopup 开关', codeOnly.includes('skipVideoPopup'));
         check('★ 关闭按钮也在弹题文档里找',
             /popupClose, popupRoot\)/.test(codeOnly));
+        // 【v2.45.5】弹题可能嵌在 #popFrameId 子 iframe 里
+        check('★ 会收集同源子 iframe 文档',
+            codeOnly.includes('collectDocs(vd, 0)') && codeOnly.includes('collectDocs(document, 0)'));
+        // 【v2.45.5】思考模式给更长的超时 + 更小批次
+        check('★ 有 effectiveTimeoutMs', codeOnly.includes('effectiveTimeoutMs()'));
+        check('★ 请求使用有效的超时',
+            /timeoutMs = ApiSettings\.effectiveTimeoutMs\(\)/.test(codeOnly));
+        check('★ 思考模式分批更小', codeOnly.includes("if (th === 'max') BATCH = 3"));
     }
 
     console.log('\n' + '='.repeat(60));

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.45.4
+// @version      2.45.5
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -921,6 +921,19 @@
         HARD_MAX: 393216,
 
         /**
+         * 【v2.45.5】请求超时。
+         * ------------------------------------------------------------------
+         * 开了思考模式（尤其「最高」）之后，模型要想很久 —— 60 秒经常不够，
+         * 实测日志一直报「请求超时(60000ms)」，表现为"不做题了"。
+         * 思考开启时至少给 180 秒。
+         */
+        effectiveTimeoutMs() {
+            const base = Number(CFG.api.timeoutMs) || 60000;
+            if (this.thinkingOn) return Math.max(base, 180000);
+            return base;
+        },
+
+        /**
          * 本次请求该用的 max_tokens。
          * ------------------------------------------------------------------
          * 官方文档（/api/create-chat-completion）：
@@ -996,12 +1009,20 @@
 
             return new Promise((resolve, reject) => {
                 let settled = false;
+                // 【v2.45.5】思考模式下要等更久（见 effectiveTimeoutMs）
+                let timeoutMs = CFG.api.timeoutMs;
+                try {
+                    if (ApiSettings && typeof ApiSettings.effectiveTimeoutMs === 'function') {
+                        timeoutMs = ApiSettings.effectiveTimeoutMs();
+                    }
+                } catch (e) { /* 忽略 */ }
+
                 const timer = setTimeout(() => {
                     if (!settled) {
                         settled = true;
-                        reject(new Error(`请求超时(${CFG.api.timeoutMs}ms)`));
+                        reject(new Error(`请求超时(${timeoutMs}ms)`));
                     }
-                }, CFG.api.timeoutMs);
+                }, timeoutMs);
 
                 const done = (fn, arg) => {
                     if (settled) return;
@@ -1019,7 +1040,7 @@
                             'Authorization': 'Bearer ' + key,
                         },
                         data: JSON.stringify(body),
-                        timeout: CFG.api.timeoutMs,
+                        timeout: timeoutMs,
                         onload: (res) => {
                             if (res.status >= 200 && res.status < 300) {
                                 try {
@@ -3734,7 +3755,14 @@
             if (!questions || !questions.length) return 0;
 
             // 分批送给 AI（一次太多会超 max_tokens）
-            const BATCH = 8;
+            // 【v2.45.5】开思考（尤其 最高）时每批少一点：8 题一起想太慢，
+            // 60s 超时就是这么来的。
+            let BATCH = 8;
+            try {
+                const th = ApiSettings.thinking;
+                if (th === 'max') BATCH = 3;
+                else if (th === 'high') BATCH = 5;
+            } catch (e) { /* 忽略 */ }
             const batches = [];
             for (let i = 0; i < questions.length; i += BATCH) {
                 batches.push(questions.slice(i, i + BATCH));
@@ -5691,6 +5719,24 @@
             try {
                 const vd = this.video && this.video.ownerDocument;
                 if (vd && vd !== document) docs.push(vd);
+
+                // 【v2.45.5】弹题常常还嵌在播放器帧里的【子 iframe】（例如
+                // #popFrameId）里 —— 只在播放器自己的 document 里找也找不到，
+                // 视频就一直卡在 0%。这里连同源子帧文档一起收进来（最多 2 层）。
+                const collectDocs = (d, depth) => {
+                    if (!d || depth > 2) return;
+                    let frames = [];
+                    try { frames = d.querySelectorAll('iframe'); } catch (e2) { frames = []; }
+                    for (const f of frames) {
+                        let inner = null;
+                        try { inner = f.contentDocument; } catch (e2) { inner = null; }
+                        if (!inner) continue;
+                        if (docs.indexOf(inner) < 0) docs.push(inner);
+                        collectDocs(inner, depth + 1);
+                    }
+                };
+                if (vd) collectDocs(vd, 0);
+                collectDocs(document, 0);
             } catch (e) { /* 忽略 */ }
             docs.push(document);
 
@@ -8763,7 +8809,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.45.4 已加载`);
+        log.info(`学习通自动化助手 v2.45.5 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
