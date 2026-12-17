@@ -320,6 +320,25 @@ function load(opts) {
             VM._pickActiveVideo() ? VM._pickActiveVideo().id : 'null');
     }
 
+    /* ---------- 6.6 ★ 只剩隐藏视频时不能退回"全部视频"（v2.46.1） ---------- */
+    console.log('\n6.6 ★ 只剩隐藏标签里的视频时，不能把它当候选（v2.46.1）');
+
+    {
+        const h = makeVideo({ id: 'H', duration: 600 });
+        const { CX } = load({
+            ownVideos: [], childVideos: [[h]],
+            hiddenGroups: [true], isTop: true,
+        });
+        const VM = CX.VideoModule;
+
+        check('★ 隐藏视频不进 _collectAllVideos',
+            VM._collectAllVideos().length === 0,
+            `${VM._collectAllVideos().length} 个`);
+        check('★ _videoQueue 也为空', VM._videoQueue().length === 0);
+        check('★ _pickActiveVideo 不会选中隐藏视频',
+            VM._pickActiveVideo() === null);
+    }
+
     /* ---------- 7. 源码层面 ---------- */
     console.log('\n6. 源码层面确认');
 

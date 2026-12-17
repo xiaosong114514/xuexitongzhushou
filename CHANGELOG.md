@@ -1907,3 +1907,26 @@ videojs 没点播放 → duration = NaN → _videoQueue() 空
 `verify-nexttab.js` 加 3 项（不再有「全自动结束」的 break 等）。
 全量 38 套件 1081 项，全绿。
 ---
+
+### 53. 隐藏视频又跑回队列 → 状态栏一直「视频播放中… 0%」（v2.46.1）
+
+**实测**：批阅结果页（本次成绩 100 分）上，面板状态一直是
+`视频播放中… 0%`，每 30 秒刷一次 —— 「下一节」被闸门永久拦住。
+
+**根因**：`_collectAllVideos()` 里 v2.44 留下的一条兜底：
+
+```js
+return visible.length ? visible : alive;   // 一个都看不见时退回全部
+```
+
+切到「章节测验 / 结果」标签后，视频 iframe 是隐藏的 → `visible` 为空 →
+**退回 alive** → 隐藏视频又变成候选 → 视频 0% → `_videoBlocking()` 一直为真 →
+`Navigator.next()` 被任务点闸门拦住。v2.45.3 的可见性修复被这一行全吃掉了。
+
+**修法**：`_collectAllVideos()` 只返回看得见的。播放器还没渲染出来时
+`run()` 里的 waitFor 每 500ms 重试，不需要这条兜底。
+
+**验证**：`verify-queue.js` 加 3 项（只剩隐藏视频时 `_collectAllVideos()`、
+`_videoQueue()`、`_pickActiveVideo()` 都必须为空）。
+全量 38 套件 1084 项，全绿。
+---

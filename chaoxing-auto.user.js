@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.46.0
+// @version      2.46.1
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -5148,8 +5148,10 @@
          * 全帧收集：本帧 + 所有同源子帧里的 <video>（按帧顺序、文档顺序）。
          * 只在顶层用 —— 顶层的队列要看得见整章所有播放器。
          *
-         * 【v2.44】只保留"看得见"的；一个都看不见时退回全部
-         * （避免播放器还没渲染完就全被过滤掉）。
+         * 【v2.44】只保留"看得见"的。
+         * 【v2.46.1】去掉了"一个都看不见时退回全部"的兜底 —— 就是它让隐藏
+         * 标签里的视频又跑回队列，导致状态栏一直「视频播放中… 0%」、
+         * 闸门永远拦着「下一节」。
          */
         _collectAllVideos() {
             const out = [];
@@ -5158,7 +5160,14 @@
 
             const alive = out.filter(v => v && !this._isDetached(v));
             const visible = alive.filter(v => this._isVisibleVideo(v));
-            return visible.length ? visible : alive;
+
+            // 【v2.46.1】这里以前是 `return visible.length ? visible : alive;`
+            // ——「一个都看不见时退回全部」。就是这行把 v2.45.3 的可见性修复全废了：
+            // 切到「章节测验 / 批阅结果」标签后，视频 iframe 是隐藏的，
+            // visible 为空 → 退回 alive → 隐藏的视频又成候选 → 状态栏
+            // 「视频播放中… 0%」→ 闸门一直拦「下一节」。
+            // 播放器还没渲染出来时 run() 的 waitFor 会每 500ms 重试，不需要这条兜底。
+            return visible;
         },
 
         /**
@@ -8822,7 +8831,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.46.0 已加载`);
+        log.info(`学习通自动化助手 v2.46.1 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
