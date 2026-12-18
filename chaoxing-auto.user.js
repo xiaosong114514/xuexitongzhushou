@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.51.0
+// @version      2.52.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -8371,7 +8371,32 @@
                 out.push(f);
             }
             out.sort((a, b) => a.num - b.num);
-            return out;
+
+            // 【v2.52】只保留「成组出现」的 —— 真正的任务点是内容区上面那一排
+            // （1 视频 / 2 章节测验，同一个父容器）。
+            // 右侧目录里单独一行「8 阅读」（章节标题）也会被这条正则命中，
+            // 之前被当成"下一个任务点"点过去 → 直接跳到第 8 章，
+            // 表现就是「下一节永远点不动」+「很后面的阅读干扰判断」。
+            const groupByDepth = (depth) => {
+                const m = new Map();
+                for (const f of out) {
+                    let p = f.el;
+                    for (let i = 0; i < depth && p; i++) p = p.parentElement;
+                    // p 可能是 null（测试桩里的游离节点）—— 那就把它们算同一组
+                    if (!m.has(p)) m.set(p, []);
+                    m.get(p).push(f);
+                }
+                let best = [];
+                m.forEach((g) => { if (g.length > best.length) best = g; });
+                return best.length >= 2 ? best : null;
+            };
+            const grouped = groupByDepth(1) || groupByDepth(2);
+            if (grouped) {
+                grouped.sort((a, b) => a.num - b.num);
+                return grouped;
+            }
+            // 找不到成组的一排（很老的结构）→ 宁可不切，也别点错到目录里去
+            return [];
         },
 
         /** 判断某个标签当前是否处于选中状态 */
@@ -8750,6 +8775,33 @@
             // 【v2.35】视频正在播 → 立刻回去等它，别再往下走。
             // 否则随着视频播放，下面「判测验 / 判视频」会反复全帧扫描，
             // 表现为开着全自动视频一卡一卡（用户反馈）。
+            // 【v2.52】先看当前高亮的是哪个任务点标签。
+            // 高亮的是「视频/音频」→ 这一页就是视频页；哪怕隐藏的测验 DOM 里
+            // 还留着「我的答案」（innerText 也会带出来），也不能把它当结果页/测验页。
+            // 播放器还没加载出来时也要等它，而不是立刻「跳到答题」。
+            try {
+                if (CFG.behavior.autoVideo) {
+                    const tabsV = Orchestrator._findTaskTabs();
+                    const actV = tabsV.find(t => Orchestrator._isTabActive(t));
+                    if (actV && /视频|音频/.test(actV.kind)) {
+                        if (VideoModule.running) return 'video';
+                        if (VideoModule._videoBlocking()) {
+                            log.info(`当前高亮「${actV.text}」→ 先播视频`);
+                            const rv3 = await VideoModule.run();
+                            if (rv3) return 'video';
+                        }
+                        let hasVid = [];
+                        try { hasVid = VideoModule._collectAllVideos() || []; }
+                        catch (e) { hasVid = []; }
+                        if (!hasVid.length) {
+                            log.info('当前在视频任务点，但播放器还没加载出来 —— 等它，不切去答题');
+                            return false;
+                        }
+                        // 视频在、而且都已完成后才继续往下（可能会去答题/翻页）
+                    }
+                }
+            } catch (e) { /* 忽略 */ }
+
             if (CFG.behavior.autoVideo && VideoModule.running) {
                 // 【v2.51】正在等的视频如果已经不可见（切了任务点标签）→
                 // 停掉监控、重新判断当前页；别拿着一个看不见的视频一直「0%」。
@@ -9222,7 +9274,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.51.0 已加载`);
+        log.info(`学习通自动化助手 v2.52.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
