@@ -311,6 +311,9 @@ window.CX_CONFIG = {
         // 【v2.48】提交前答案校验：有题没填上就不提交（防止交白卷）。
         submitRequireAllAnswered: true,
 
+        // 【v2.49】高正确率模式：做题强制思考(最高) + 每题多次独立作答投票。
+        highAccuracy: false,
+
         // 考试页单次最多处理多少屏（防止死循环）。
         // 考试通常是「一屏一题」，100 题就是 100 屏。
         maxExamPages: 200,

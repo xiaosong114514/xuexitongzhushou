@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.48.0.install
+// @version      2.49.0.install
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -307,6 +307,9 @@
 
 
             submitRequireAllAnswered: true,
+
+
+            highAccuracy: false,
 
 
 
@@ -751,6 +754,10 @@
 
             // 【v2.48】提交前答案校验：有题没填上就不提交（避免交白卷）。
             submitRequireAllAnswered: true,
+
+            // 【v2.49】高正确率模式：做题时强制开思考(最高) + 每题多次独立作答投票。
+            // 费 token、慢一些，但正确率高很多（用户有个科目要 90 分以上）。
+            highAccuracy: false,
 
             // 考试页单次最多处理多少屏（防止死循环）。
             // 考试通常是「一屏一题」，100 题就是 100 屏。
@@ -1339,6 +1346,12 @@
             const as = Store.get('autoSubmit', null);
             if (as === true || as === false) CFG.behavior.autoSubmit = as;
 
+            // 【v2.49】高正确率模式开关
+            try {
+                const ha = Store.get('highAccuracy', null);
+                if (ha === true || ha === false) CFG.behavior.highAccuracy = ha;
+            } catch (e) { /* 忽略 */ }
+
             log.debug(`速度设置已恢复：节奏=${this._pacing}，倍速=${this._rate}x`
                 + `，外部接管倍速=${this.externalController}`
                 + `，自动提交=${CFG.behavior.autoSubmit}`);
@@ -1753,7 +1766,9 @@
                         log.debug(`调用 DeepSeek（第 ${attempt}/${totalTries} 次，`
                             + `${useJsonMode ? 'JSON 模式' : '纯文本兜底模式'}）…`);
 
-                        const wantThinking = ApiSettings.thinkingOn;
+                        // 【v2.49】高正确率模式：做题一律开思考、思考拉满
+                        const highAcc = !!(CFG.behavior && CFG.behavior.highAccuracy);
+                        const wantThinking = ApiSettings.thinkingOn || highAcc;
 
                         const body = {
                             model: ApiSettings.model,
@@ -1791,7 +1806,8 @@
                             if (wantThinking) {
                                 body.thinking = { type: 'enabled' };
                                 // 官方档位：low / high / max
-                                body.reasoning_effort = ApiSettings.thinking;
+                                // 【v2.49】高正确率模式 → 固定 max
+                                body.reasoning_effort = highAcc ? 'max' : ApiSettings.thinking;
                             } else {
                                 body.thinking = { type: 'disabled' };
                             }
@@ -4475,6 +4491,113 @@
             }
         },
         /**
+         * 【v2.49】高正确率模式：把一道题的答案归一化成可比较的 key。
+         * 判断题把 对/错 折算成 A/B；多选题字母排序；填空/简答去空白。
+         */
+        _voteKey(q, a) {
+            try {
+                if (!q || !a) return '';
+                const raw = a.answer;
+                if (q.type === 'judge') {
+                    const t = String(Array.isArray(raw) ? raw[0] : raw).trim();
+                    if (/^(对|正确|是|true|T|√)$/i.test(t)) return 'A';
+                    if (/^(错|错误|否|false|F|×)$/i.test(t)) return 'B';
+                    return t.toUpperCase();
+                }
+                if (q.type === 'fill' || q.type === 'short') {
+                    return String(Array.isArray(raw) ? raw.join('|') : (raw || ''))
+                        .replace(/\s+/g, '');
+                }
+                const letters = AnswerFiller._toLetters(raw, q.options || []);
+                return letters.slice().sort().join('');
+            } catch (e) {
+                return String(a && a.answer);
+            }
+        },
+
+        /**
+         * 【v2.49】高正确率：一批题独立问 2 次，逐题比对；
+         * 不一致的题再问第 3 次 → 多数票。返回按 batch 顺序对齐的 answers。
+         */
+        async _solveBatchHighAccuracy(batch, sysPrompt, userPrompt, bi) {
+            const tag = `第 ${bi + 1} 批`;
+            let sys = String(sysPrompt || '');
+            sys += '\n\n【高正确率模式（最高标准）】\n'
+                + '本次请用最高标准作答：\n'
+                + '1) 先明确考点，再逐项比较每个选项；注意「绝对化表述」「偷换概念」'
+                + '「张冠李戴」「范围扩大/缩小」这类常见陷阱；\n'
+                + '2) 多选题：逐个选项独立判断「确实成立」才选，不要凑数；\n'
+                + '3) 判断题：注意「所有/一定/必须」等绝对化词，有反例就判错；\n'
+                + '4) 涉及计算的：把数算清楚再选；\n'
+                + '5) confidence 如实填写，非常确定才写 high。\n'
+                + '最终仍然只输出约定好的 JSON，不要输出思考过程。';
+
+            const samples = [];
+            const take = (res) => {
+                const arr = (res && res.answers) || [];
+                if (!arr.length) return false;
+                const aligned = batch.map((q, i) => arr[i]
+                    || arr.find(a => Number(a.index) === i + 1) || null);
+                if (aligned.some(Boolean)) { samples.push(aligned); return true; }
+                return false;
+            };
+
+            for (let k = 0; k < 2; k++) {
+                if (Abort.isOn) break;
+                try {
+                    const r = await DeepSeek.chatJSON(sys, userPrompt);
+                    take(r);
+                } catch (e) {
+                    log.warn(`${tag}：高正确率第 ${k + 1} 次调用失败 —— ${e.message}`);
+                }
+            }
+            if (!samples.length) return [];
+
+            // 两次答案不一样的题 → 再要一个样本
+            const diff = [];
+            batch.forEach((q, i) => {
+                const a1 = samples[0] && samples[0][i];
+                const a2 = samples[1] && samples[1][i];
+                if (!a1 || !a2) { diff.push(i); return; }
+                if (this._voteKey(q, a1) !== this._voteKey(q, a2)) diff.push(i);
+            });
+            if (diff.length) {
+                const idxs = diff.map(i => batch[i].index).join('、');
+                log.info(`${tag}：${diff.length} 道题两次答案不一致（第 ${idxs} 题）→ 再问一次投票`);
+                try {
+                    const r = await DeepSeek.chatJSON(sys, userPrompt);
+                    take(r);
+                } catch (e) {
+                    log.warn(`${tag}：高正确率第 3 次调用失败 —— ${e.message}`);
+                }
+            }
+
+            // 逐题多数票
+            return batch.map((q, i) => {
+                const vals = samples.map(s => s[i]).filter(Boolean);
+                if (!vals.length) return null;
+                const count = {};
+                let best = vals[0];
+                let bestN = 0;
+                for (const v of vals) {
+                    const k = this._voteKey(q, v);
+                    if (!k) continue;
+                    count[k] = (count[k] || 0) + 1;
+                    if (count[k] > bestN) { bestN = count[k]; best = v; }
+                }
+                if (vals.length > 1) {
+                    log.info(`${tag}：第 ${q.index} 题 投票 `
+                        + JSON.stringify(count)
+                        + (Object.keys(count).length > 1 ? '（有分歧，取多数）' : '（一致）'));
+                }
+                if (!bestN) return Object.assign({}, vals[0]);
+                return Object.assign({}, best, {
+                    confidence: bestN >= 2 ? 'high' : (best.confidence || 'medium'),
+                });
+            });
+        },
+
+        /**
          * 把一批题目交给 AI 并逐题填答。
          * ------------------------------------------------------------------
          * 从 run() 里抽出来，因为【考试页是一屏一题分页的】，
@@ -4494,6 +4617,8 @@
                 if (th === 'max') BATCH = 3;
                 else if (th === 'high') BATCH = 5;
             } catch (e) { /* 忽略 */ }
+            // 【v2.49】高正确率：一次只喂 2 题，模型能想得更仔细
+            if (CFG.behavior.highAccuracy) BATCH = 2;
             const batches = [];
             for (let i = 0; i < questions.length; i += BATCH) {
                 batches.push(questions.slice(i, i + BATCH));
@@ -4527,19 +4652,30 @@
                 const sysPrompt = CFG.prompt.system || FALLBACK_SYSTEM_PROMPT;
 
                 let result;
-                try {
-                    result = await DeepSeek.chatJSON(sysPrompt, userPrompt);
-                } catch (e) {
+                let answers;
+                if (CFG.behavior.highAccuracy) {
+                    // 【v2.49】高正确率：多次独立作答 + 多数票（复核已由投票代替）
+                    answers = await this._solveBatchHighAccuracy(
+                        batch, sysPrompt, userPrompt, bi) || [];
                     if (Abort.isOn) {
                         log.warn('已收到停止指令，中断答题');
                         return filledHere;
                     }
-                    log.error(`第 ${bi + 1} 批 AI 请求失败:`, e.message);
-                    this.stats.failed += batch.length;
-                    continue;
+                } else {
+                    try {
+                        result = await DeepSeek.chatJSON(sysPrompt, userPrompt);
+                    } catch (e) {
+                        if (Abort.isOn) {
+                            log.warn('已收到停止指令，中断答题');
+                            return filledHere;
+                        }
+                        log.error(`第 ${bi + 1} 批 AI 请求失败:`, e.message);
+                        this.stats.failed += batch.length;
+                        continue;
+                    }
+                    answers = (result && result.answers) || [];
                 }
 
-                const answers = (result && result.answers) || [];
                 if (!answers.length) {
                     log.warn(`第 ${bi + 1} 批没有返回 answers 字段`);
                     this.stats.failed += batch.length;
@@ -4554,7 +4690,9 @@
                 // 把可疑点直接打到面板上，方便一眼看出是"模型瞎编"还是"选择器错"。
                 // ------------------------------------------------------
                 this._auditAnswers(batch, answers, bi);
-                await this._secondOpinion(batch, answers, bi);
+                if (!CFG.behavior.highAccuracy) {
+                    await this._secondOpinion(batch, answers, bi);
+                }
 
                 for (let qi = 0; qi < batch.length; qi++) {
                     if (Abort.isOn) {
@@ -4576,8 +4714,9 @@
                     await Humanizer.pause(CFG.human.perQuestionMs);
 
                     // 正确率上限：随机故意答错
+                    // 【v2.49】高正确率模式下一律不许故意答错
                     let finalAns = ans;
-                    if (Humanizer.shouldFakeWrong() && q.options.length >= 2) {
+                    if (!CFG.behavior.highAccuracy && Humanizer.shouldFakeWrong() && q.options.length >= 2) {
                         finalAns = this._makeWrongAnswer(q, ans);
                         log.info(`第 ${q.index} 题：按正确率上限策略故意答错`);
                     }
@@ -7874,6 +8013,9 @@
                         <button class="cx-btn ghost" id="cx-autosubmit-toggle" data-act="autosubmit">
                             📤 自动提交：关
                         </button>
+                        <button class="cx-btn ghost" id="cx-accuracy-toggle" data-act="accuracy">
+                            🎯 高正确率：关
+                        </button>
                     </div>
                     <div class="cx-row">
                         <button class="cx-btn danger" data-act="stop">■ 停止</button>
@@ -8019,6 +8161,8 @@
 
             // 自动提交开关：按钮文字跟当前状态同步（v2.45）
             this._refreshAutoSubmitUI();
+            // 【v2.49】高正确率模式按钮
+            try { this._refreshAccuracyUI(); } catch (e) { /* 忽略 */ }
 
             // 「取消假思考」开关
             const skipCb = panel.querySelector('#cx-skip-thinking');
@@ -8114,6 +8258,28 @@
             if (on) {
                 btn.classList.add('active');
                 btn.style.background = '#3b6ef0';
+                btn.style.color = '#fff';
+            } else {
+                btn.classList.remove('active');
+                btn.style.background = '';
+                btn.style.color = '';
+            }
+        },
+
+        /** 【v2.49】同步「高正确率」按钮的显示 */
+        _refreshAccuracyUI() {
+            const panel = this.panel;
+            if (!panel) return;
+            let btn = null;
+            try { btn = panel.querySelector('#cx-accuracy-toggle'); }
+            catch (e) { btn = null; }
+            if (!btn) return;
+
+            const on = !!CFG.behavior.highAccuracy;
+            btn.textContent = on ? '🎯 高正确率：开' : '🎯 高正确率：关';
+            if (on) {
+                btn.classList.add('active');
+                btn.style.background = '#8a5cf6';
                 btn.style.color = '#fff';
             } else {
                 btn.classList.remove('active');
@@ -8547,6 +8713,20 @@
                         : '自动提交已关闭：只填答案，提交由你自己点',
                         on ? 'warn' : 'info');
                     this.notify(on ? '自动提交已开启' : '自动提交已关闭', on ? 'warn' : 'info');
+                    break;
+                }
+                case 'accuracy': {
+                    // 【v2.49】高正确率模式开关：
+                    //   开 → 做题强制「思考：最高」+ 每题多次独立作答、多数票
+                    const on = !CFG.behavior.highAccuracy;
+                    CFG.behavior.highAccuracy = on;
+                    try { Store.set('highAccuracy', on); } catch (e) { /* 忽略 */ }
+                    try { this._refreshAccuracyUI(); } catch (e) { /* 忽略 */ }
+                    try { Frame.broadcast('accuracy', { on }); } catch (e) { /* 忽略 */ }
+                    this.log(on
+                        ? '高正确率模式已开启：思考拉满 + 每题多次独立作答多数票（耗 token、慢一点）'
+                        : '高正确率模式已关闭', on ? 'warn' : 'info');
+                    this.notify(on ? '高正确率模式：开' : '高正确率模式：关', on ? 'warn' : 'info');
                     break;
                 }
                 case 'stop':
@@ -9643,7 +9823,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.48.0 已加载`);
+        log.info(`学习通自动化助手 v2.49.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
@@ -9743,6 +9923,12 @@
                     const on = !!(d.payload && d.payload.on);
                     CFG.behavior.autoSubmit = on;
                     log.info(`自动提交已${on ? '开启' : '关闭'}（来自面板）`);
+
+                } else if (d.type === 'accuracy') {
+                    // 【v2.49】高正确率模式开关同步到子帧（答题常在子帧里）
+                    const on = !!(d.payload && d.payload.on);
+                    CFG.behavior.highAccuracy = on;
+                    log.info(`高正确率模式已${on ? '开启' : '关闭'}（来自面板）`);
 
                 } else if (d.type === 'stop') {
                     // 【关键】停止指令必须传到 iframe ——

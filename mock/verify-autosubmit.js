@@ -226,6 +226,41 @@ function load() {
         check('★ 校验在点击提交之前',
             codeOnly.indexOf('_validateBeforeSubmit()')
             < codeOnly.indexOf('log.info(\'点击提交\')'));
+
+        // 【v2.49】高正确率模式
+        check('★ 高正确率强制思考 max', codeOnly.includes("reasoning_effort = highAcc ? 'max'"));
+        check('★ 有多次独立作答 + 多数票', codeOnly.includes('_solveBatchHighAccuracy('));
+        check('★ 高正确率不故意答错',
+            codeOnly.includes('!CFG.behavior.highAccuracy && Humanizer.shouldFakeWrong()'));
+    }
+
+    /* ---------- 8. ★ 高正确率模式（v2.49） ---------- */
+    console.log('\n8. ★ 高正确率模式开关与投票');
+
+    {
+        const { CX, gmStore } = load();
+        check('默认 highAccuracy = false', CX.CFG.behavior.highAccuracy === false);
+        check('面板有高正确率按钮',
+            src.includes('id="cx-accuracy-toggle"') && src.includes('data-act="accuracy"'));
+
+        await CX.UI._handle('accuracy');
+        check('★ 点一下开启', CX.CFG.behavior.highAccuracy === true,
+            String(CX.CFG.behavior.highAccuracy));
+        check('★ 写入 Store（刷新后保持）', gmStore['cx_set_highAccuracy'] === 'true',
+            String(gmStore['cx_set_highAccuracy']));
+
+        await CX.UI._handle('accuracy');
+        check('★ 再点关闭', CX.CFG.behavior.highAccuracy === false,
+            String(CX.CFG.behavior.highAccuracy));
+    }
+
+    {
+        const { CX } = load();
+        const QM = CX.QuizModule;
+        check('★ 判断题「对」→ A', QM._voteKey({ type: 'judge' }, { answer: '对' }) === 'A');
+        check('★ 判断题「错」→ B', QM._voteKey({ type: 'judge' }, { answer: '错' }) === 'B');
+        check('★ 填空去空白', QM._voteKey({ type: 'fill' }, { answer: ['中 国'] }) === '中国',
+            String(QM._voteKey({ type: 'fill' }, { answer: ['中 国'] })));
     }
 
     console.log('\n' + '='.repeat(60));
