@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.47.0.install
+// @version      2.48.0.install
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -304,6 +304,9 @@
 
 
             submitDelaySec: 3,
+
+
+            submitRequireAllAnswered: true,
 
 
 
@@ -745,6 +748,9 @@
             // 点面板上「提交测验」后的等待秒数 —— 给你一个反悔窗口。
             // 这段时间里面板会倒计时，期间点「停止」可取消提交。
             submitDelaySec: 3,
+
+            // 【v2.48】提交前答案校验：有题没填上就不提交（避免交白卷）。
+            submitRequireAllAnswered: true,
 
             // 考试页单次最多处理多少屏（防止死循环）。
             // 考试通常是「一屏一题」，100 题就是 100 屏。
@@ -3691,6 +3697,57 @@
         },
 
         /**
+         * 【v2.48】提交前的答案校验。
+         * ------------------------------------------------------------------
+         * 实测踩坑（2026-12-18）：脚本没把答案点上去（或者只填了一题），
+         * 却照样点了「提交」→ 交上去的「我的答案」是空的，0 分。
+         *
+         * 所以点提交之前先数一遍：这页解析出几道题、有几道真的选上了。
+         *   · 单选/多选/判断 → 有选项处于「已选中」状态（或本轮点过）
+         *   · 填空/简答     → 输入框里有内容
+         *
+         * @returns {{total:number, answered:number, missing:number[]}}
+         */
+        _validateBeforeSubmit() {
+            let qs = [];
+            try { qs = QuizParser.parseAll() || []; } catch (e) { qs = []; }
+            const total = qs.length || (this.stats.total || 0);
+            const missing = [];
+            let answered = 0;
+
+            for (const q of qs) {
+                let ok = false;
+                try {
+                    if (q.type === 'fill' || q.type === 'short') {
+                        ok = (q.inputs || []).some((inp) => {
+                            try {
+                                const v = (inp.value === undefined)
+                                    ? (inp.textContent || '') : inp.value;
+                                return String(v || '').trim().length > 0;
+                            } catch (e2) { return false; }
+                        });
+                    } else {
+                        const opts = q.options || [];
+                        ok = opts.some((o) => {
+                            try { return !!AnswerFiller._isOptionSelected(o.el); }
+                            catch (e2) { return false; }
+                        });
+                        // 样式认不出来时，退回到"本轮确实点过这个选项"的记录
+                        if (!ok) {
+                            ok = opts.some((o) => {
+                                try { return !!AnswerFiller._wasClicked(o.el); }
+                                catch (e2) { return false; }
+                            });
+                        }
+                    }
+                } catch (e) { ok = false; }
+                if (ok) answered++;
+                else missing.push(q.index);
+            }
+            return { total, answered, missing };
+        },
+
+        /**
          * 提交当前测验 / 作业。
          * 由面板上的「提交测验」按钮触发（不是自动执行的）。
          */
@@ -3719,6 +3776,23 @@
                 }
 
                 log.info('找到提交按钮，准备提交…');
+
+                // 【v2.48】提交前答案校验：有题没填上就不提交，绝不交白卷。
+                if (CFG.behavior.submitRequireAllAnswered !== false) {
+                    const v = this._validateBeforeSubmit();
+                    if (v.total > 0 && v.missing.length > 0) {
+                        log.error(`提交前校验未通过：共 ${v.total} 题，已答 ${v.answered} 题`
+                            + `；未作答：第 ${v.missing.join('、')} 题`);
+                        log.error('已取消自动提交 —— 请检查这几题（不会交白卷）');
+                        UI.notify(`还有 ${v.missing.length} 道题没填上，已取消提交`, 'error');
+                        UI.setStatus('答案校验未通过（未提交）');
+                        this._lastSubmitAt = 0;
+                        return false;
+                    }
+                    if (v.total > 0) {
+                        log.info(`提交前校验通过：${v.answered}/${v.total} 题已作答`);
+                    }
+                }
 
                 // 提交前的反悔窗口（可配置，默认 3 秒）
                 const delay = (CFG.behavior.submitDelaySec || 3) * 1000;
@@ -3967,7 +4041,12 @@
             try {
                 const body = document.body;
                 if (!body) return false;
-                const txt = String(body.textContent || '').replace(/\s+/g, '');
+                // 【v2.48】用 innerText：章节里多个任务点标签共用一份 DOM
+                // （切标签只是显示/隐藏）。用 textContent 会把隐藏的
+                // 测验结果也算进来 —— 切到「8 阅读」后还一直觉得是结果页，
+                // 于是反复「直接进入下一节 → 任务点未完成 → 切过去」死循环。
+                const raw = (typeof body.innerText === 'string') ? body.innerText : body.textContent;
+                const txt = String(raw || '').replace(/\s+/g, '');
                 if (!txt) return false;
 
                 if (txt.includes('我的答案')) return true;
@@ -3988,7 +4067,11 @@
             }
 
             // URL 不像，但页面上已有多个题目容器 → 也认定
-            const items = pickAll(CFG.selectors.quiz.questionItem);
+            // 【v2.48】只数「看得见」的题 —— 章节里切到「8 阅读」后，
+            // 隐藏的测验 DOM 还在，按原逻辑会一直被当成测验页。
+            const items = pickAll(CFG.selectors.quiz.questionItem).filter((el) => {
+                try { return isVisible(el); } catch (e) { return true; }
+            });
             if (items.length >= 2) return true;
 
             // 启发式兜底
@@ -7226,6 +7309,16 @@
                 log.debug('切回视频任务点失败:', e.message);
             }
 
+            // 【v2.48】能切的都切过了、视频也不在播 —— 任务点却还挂着未完成。
+            // 多半是平台记账延迟（提交完 / 看完视频，刷新一次页面才会变完成）。
+            // 自动刷一次同步；同一页 3 分钟内只刷一次（sessionStorage 防刷死循环）。
+            try {
+                if (this._maybeReloadForPendingTP('任务点没显示完成')) {
+                    this._lastBlockedByTaskPoint = true;
+                    return 'blocked';
+                }
+            } catch (e) { /* 忽略 */ }
+
             this._lastBlockedByTaskPoint = true;
             UI.notify('任务点未完成，已阻止切章（先把本节做完）', 'warn');
 
@@ -8837,7 +8930,15 @@
             log.info(`本章还有下一个任务点「${next.text}」，切过去继续处理`);
             UI.setStatus(`切换到 ${next.text}`);
             await Humanizer.click(next.el);
-            await Humanizer.pause([2500, 4000]);
+            // 【v2.48】阅读 / 文档 / 讨论 这类任务点没法"填答案"，
+            // 打开后平台要过一会儿才记完成 —— 停留久一点，
+            // 否则 3 秒后又判"任务点没完成"再切走，来回跳。
+            if (/阅读|文档|PPT|讨论|音频/.test(next.kind)) {
+                log.info(`「${next.text}」是阅读类任务点 —— 停留一会儿让平台记完成`);
+                await Humanizer.pause([12000, 15000]);
+            } else {
+                await Humanizer.pause([2500, 4000]);
+            }
             return true;
         },
 
@@ -9542,7 +9643,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.47.0 已加载`);
+        log.info(`学习通自动化助手 v2.48.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

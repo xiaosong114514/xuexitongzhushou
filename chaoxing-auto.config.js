@@ -308,6 +308,9 @@ window.CX_CONFIG = {
         // 点面板「提交测验」后的等待秒数（反悔窗口，期间可点停止取消）。
         submitDelaySec: 3,
 
+        // 【v2.48】提交前答案校验：有题没填上就不提交（防止交白卷）。
+        submitRequireAllAnswered: true,
+
         // 考试页单次最多处理多少屏（防止死循环）。
         // 考试通常是「一屏一题」，100 题就是 100 屏。
         maxExamPages: 200,

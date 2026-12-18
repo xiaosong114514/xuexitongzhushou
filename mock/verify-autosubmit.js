@@ -217,6 +217,15 @@ function load() {
         // 【v2.45.2】全自动开关也持久化，翻页刷新后自动恢复
         check('★ 全自动开关写入 Store', codeOnly.includes("Store.set('autoOn'"));
         check('★ 启动时读 Store 恢复全自动', codeOnly.includes("Store.get('autoOn'"));
+
+        // 【v2.48】提交前答案校验（防止交白卷）
+        check('★ 有提交前答案校验方法', codeOnly.includes('_validateBeforeSubmit()'));
+        check('★ 校验不通过就取消提交',
+            /提交前校验未通过[\s\S]{0,400}return false;/.test(codeOnly));
+        check('★ 默认要求全部作答', codeOnly.includes('submitRequireAllAnswered'));
+        check('★ 校验在点击提交之前',
+            codeOnly.indexOf('_validateBeforeSubmit()')
+            < codeOnly.indexOf('log.info(\'点击提交\')'));
     }
 
     console.log('\n' + '='.repeat(60));
