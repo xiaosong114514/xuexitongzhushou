@@ -2050,3 +2050,23 @@ token 消耗无所谓，注意做题时间。
 
 全量 38 套件 1104 项，全绿。
 ---
+
+### 59. 又卡在「视频播放中… 0%」→ 视口外算不可见 + 卡住 90 秒放弃等待（v2.51.0）
+
+**用户反馈**：测验结果页（我的答案 B 25 分 / D 0 分）上，状态「已找到 4 题」，
+日志却每 30 秒刷 `视频播放中… 0%`，「下一节」点不动。
+
+**三道保险**：
+
+- `_isVisibleVideo()`：**跑出视口外也算不可见**（`left:-9999px`、高度被裁到 0
+  这类隐藏，`getBoundingClientRect()` 仍有正常宽高，颜色/display 也看不出）
+  ——视频自身 + 每个 iframe 都查（对照各自 window 的 innerWidth/innerHeight）
+- `_waitForVideoDone()`：**进度 90 秒没前进** → 日志 warn + `VideoModule.stop()` +
+  返回 'done'，让上层重新判断当前页（不再无限等一个 0% 的视频）
+- `handleCurrentPage()`：`VideoModule.running` 但正在等的视频**已经不可见**
+  → 先 `stop()` 再重新判断，不再直接 `return 'video'`
+
+**测试**：`verify-nexttab` 加 2 项；`verify-resultpage` 的「先判结果页」正则窗口
+1200→3000（前面加了新代码）。
+全量 38 套件 1106 项，全绿。
+---

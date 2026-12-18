@@ -269,6 +269,9 @@ function load() {
             /_maybeReloadForPendingTP\('视频播完等任务点'\)/.test(codeOnly));
         check('★ 同一页 3 分钟内只刷一次',
             codeOnly.includes('last.url === location.href && now - last.at < 180000'));
+        // 【v2.51】视口外不算可见 + 视频卡住 90 秒放弃等待
+        check('★ 视口外的视频算不可见', codeOnly.includes('r.right <= 0 || r.bottom <= 0'));
+        check('★ 视频 90 秒不动就放弃等待', codeOnly.includes('90 秒没动'));
     }
 
     /* ---------- 5. 隐藏标签页里的视频判为不可见（v2.45.3） ---------- */

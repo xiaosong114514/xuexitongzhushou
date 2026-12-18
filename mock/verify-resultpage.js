@@ -291,7 +291,7 @@ function load(opts) {
 
         check('★ 有 isResultPage', codeOnly.includes('isResultPage()'));
         check('★ handleCurrentPage 里先判结果页',
-            /handleCurrentPage[\s\S]{0,1200}isResultPage\(\)/.test(codeOnly));
+            /handleCurrentPage[\s\S]{0,3000}isResultPage\(\)/.test(codeOnly));
         check('★ 结果页返回 result',
             /isResultPage\(\)[\s\S]{0,300}return 'result'/.test(codeOnly));
         check('★ _tick 检查播放器是否还在文档里',

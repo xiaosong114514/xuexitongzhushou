@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.50.0
+// @version      2.51.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -5297,6 +5297,18 @@
                     return false;
                 }
 
+                // 【v2.51】被挪到视口外的（left:-9999px / 高度裁剪到 0）也算不可见。
+                // getBoundingClientRect 仍然有正常宽高，光看尺寸看不出来。
+                try {
+                    const vwin0 = v.ownerDocument && v.ownerDocument.defaultView;
+                    const iw0 = Number(vwin0 && vwin0.innerWidth) || 0;
+                    const ih0 = Number(vwin0 && vwin0.innerHeight) || 0;
+                    if (iw0 > 0 && ih0 > 0
+                        && (r.right <= 0 || r.bottom <= 0 || r.left >= iw0 || r.top >= ih0)) {
+                        return false;
+                    }
+                } catch (e) { /* 忽略 */ }
+
                 // 【v2.45.3】光看尺寸不够：`visibility:hidden`（以及被别的层盖住）
                 // 时元素仍然有正常尺寸。学习通切换任务点标签用的就是这类隐藏，
                 // 于是隐藏标签里的视频被判成"可见在播" → 一直拦截翻页。
@@ -5346,6 +5358,20 @@
                     } catch (e) { fr = null; }
                     if (fr && ((Number(fr.width) || 0) < 20 || (Number(fr.height) || 0) < 20)) {
                         return false;
+                    }
+
+                    // 【v2.51】iframe 跑出视口外 → 也算不可见
+                    if (fr) {
+                        try {
+                            const fwin2 = fe.ownerDocument && fe.ownerDocument.defaultView;
+                            const fiw = Number(fwin2 && fwin2.innerWidth) || 0;
+                            const fih = Number(fwin2 && fwin2.innerHeight) || 0;
+                            if (fiw > 0 && fih > 0
+                                && (fr.right <= 0 || fr.bottom <= 0
+                                    || fr.left >= fiw || fr.top >= fih)) {
+                                return false;
+                            }
+                        } catch (e) { /* 忽略 */ }
                     }
                     try { w = fe.ownerDocument ? fe.ownerDocument.defaultView : null; }
                     catch (e) { break; }
@@ -8725,7 +8751,19 @@
             // 否则随着视频播放，下面「判测验 / 判视频」会反复全帧扫描，
             // 表现为开着全自动视频一卡一卡（用户反馈）。
             if (CFG.behavior.autoVideo && VideoModule.running) {
-                return 'video';
+                // 【v2.51】正在等的视频如果已经不可见（切了任务点标签）→
+                // 停掉监控、重新判断当前页；别拿着一个看不见的视频一直「0%」。
+                try {
+                    const vv = VideoModule.video;
+                    if (vv && !VideoModule._isVisibleVideo(vv)) {
+                        log.info('正在等待的视频已不可见 —— 停止监控，重新判断当前页');
+                        VideoModule.stop({ keepPlaying: true });
+                    } else {
+                        return 'video';
+                    }
+                } catch (e) {
+                    return 'video';
+                }
             }
 
             if (CFG.behavior.autoVideo && VideoModule._videoBlocking()) {
@@ -8925,6 +8963,9 @@
             const limitMs = (CFG.human.maxRunMinutes || 90) * 60000;
             const start = Date.now();
             let lastLog = 0;
+            // 【v2.51】卡住检测：进度 90 秒没前进就放弃等待、回去重新判断
+            let lastT = -1;
+            let lastMoveAt = Date.now();
 
             while (!Abort.isOn) {
                 if (Date.now() - start > limitMs) {
@@ -8937,6 +8978,22 @@
                 if (Navigator.epoch !== startEpoch) return 'switched';
                 // 视频模块停了（播完或出错）
                 if (!VideoModule.running) return 'done';
+
+                // 【v2.51】进度长时间不动（卡 0% / 缓冲死）→ 别无限等
+                try {
+                    const vv = VideoModule.video;
+                    if (vv) {
+                        const tt = Number(vv.currentTime) || 0;
+                        if (tt > lastT + 0.5) { lastT = tt; lastMoveAt = Date.now(); }
+                        else if (Date.now() - lastMoveAt > 90000) {
+                            const dd = Number(vv.duration) || 0;
+                            const pct2 = dd > 0 ? ((tt / dd) * 100).toFixed(0) : '?';
+                            log.warn(`视频停在 ${pct2}%，90 秒没动 —— 停止等待，回去重新判断当前页`);
+                            try { VideoModule.stop({ keepPlaying: true }); } catch (e) { /* 忽略 */ }
+                            return 'done';
+                        }
+                    }
+                } catch (e) { /* 忽略 */ }
 
                 // 每 30 秒报一次进度，让用户知道还在等
                 if (Date.now() - lastLog > 30000) {
@@ -9165,7 +9222,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.50.0 已加载`);
+        log.info(`学习通自动化助手 v2.51.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
