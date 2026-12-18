@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.49.0
+// @version      2.50.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -4059,13 +4059,9 @@
                     // 拟人化：每题思考时间
                     await Humanizer.pause(CFG.human.perQuestionMs);
 
-                    // 正确率上限：随机故意答错
-                    // 【v2.49】高正确率模式下一律不许故意答错
-                    let finalAns = ans;
-                    if (!CFG.behavior.highAccuracy && Humanizer.shouldFakeWrong() && q.options.length >= 2) {
-                        finalAns = this._makeWrongAnswer(q, ans);
-                        log.info(`第 ${q.index} 题：按正确率上限策略故意答错`);
-                    }
+                    // 【v2.50】不再「故意答错」：AI 的答案本来就会出错，
+                    // 再随机改错只会白丢分。即使配置里 wrongRate > 0 这里也不再用它。
+                    const finalAns = ans;
 
                     // 把 AI 的判断记到面板上，答错时能一眼看出是
                     // 「模型选错」还是「我们点错」。
@@ -9169,7 +9165,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.49.0 已加载`);
+        log.info(`学习通自动化助手 v2.50.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

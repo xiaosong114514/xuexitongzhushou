@@ -174,8 +174,9 @@ if (sandbox.__CX__ && sandbox.__CX__.CFG) {
     check('★ 有 autoSubmit 开关且默认关闭',
         CFG.behavior.autoSubmit === false,
         String(CFG.behavior.autoSubmit));
+    // 【v2.50】不再故意答错：wrongRate 现在是 0（只要是个数字就行）
     check('CFG.human.wrongRate 生效',
-        typeof CFG.human.wrongRate === 'number' && CFG.human.wrongRate > 0,
+        typeof CFG.human.wrongRate === 'number' && CFG.human.wrongRate >= 0,
         String(CFG.human.wrongRate));
     check('选择器配置非空',
         CFG.selectors && Object.keys(CFG.selectors).length >= 3);

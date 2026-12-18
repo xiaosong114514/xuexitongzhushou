@@ -2031,3 +2031,22 @@ token 消耗无所谓，注意做题时间。
 **验证**：`verify-autosubmit` 加 11 项（开关、Store、投票 key、源码检查）。
 全量 38 套件 1104 项，全绿。
 ---
+
+### 58. 平时也不再故意答错（v2.50.0）
+
+**用户要求**：「平时也不要故意答错吧，AI 的答案本来就会出错」。
+
+原来 `_answerQuestions()` 里有一段「正确率上限策略」：按 `wrongRate`（用户配置里
+是 0.08）随机把答案改成错的，用来避免 100% 正确率显眼。
+
+**改动**：
+
+- `_answerQuestions()` 里删掉 `Humanizer.shouldFakeWrong()` / `_makeWrongAnswer()`
+  的调用 —— 即使配置里 `wrongRate > 0` 也不再生效
+- `chaoxing-auto.config.js` 里 `wrongRate: 0.08 → 0`
+- 相关函数 `shouldFakeWrong` / `_makeWrongAnswer` 仍保留（测试在用），但不再被调用
+- 测试同步：`verify-autosubmit`（改为断言没有 shouldFakeWrong 调用）、
+  `verify-install`（wrongRate 校验改成 >= 0）
+
+全量 38 套件 1104 项，全绿。
+---

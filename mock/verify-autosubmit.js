@@ -230,8 +230,9 @@ function load() {
         // 【v2.49】高正确率模式
         check('★ 高正确率强制思考 max', codeOnly.includes("reasoning_effort = highAcc ? 'max'"));
         check('★ 有多次独立作答 + 多数票', codeOnly.includes('_solveBatchHighAccuracy('));
-        check('★ 高正确率不故意答错',
-            codeOnly.includes('!CFG.behavior.highAccuracy && Humanizer.shouldFakeWrong()'));
+        // 【v2.50】平时也不故意答错了 —— 答案流水线里不该再有 shouldFakeWrong 调用
+        check('★ 不再故意答错（没有 shouldFakeWrong 调用）',
+            !/Humanizer\.shouldFakeWrong\(\)/.test(codeOnly));
     }
 
     /* ---------- 8. ★ 高正确率模式（v2.49） ---------- */
