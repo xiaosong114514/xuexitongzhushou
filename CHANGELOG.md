@@ -2103,3 +2103,30 @@ token 消耗无所谓，注意做题时间。
 parentElement → `groupByDepth` 里把 null 也当一组（不 break 老测试）。
 全量 38 套件 1108 项，全绿。
 ---
+
+### 61. 待完成的测验页被判成「已交卷结果」→ 不做题；视频任务点未播完就被切去测验（v2.53.0）
+
+**用户反馈**：
+- 还是直接跳到测验（视频还没开始播放）
+- 还是不能下一节（日志：已交卷的批阅结果 → 任务点未完成 → 切到「2 章节测验」→ 循环）
+
+**根因 1**：`isResultPage()` 看整页文本（innerText 也只排 `display:none`，
+不排 `visibility:hidden` / 移出屏幕）。章节里多个任务点共用 DOM，
+**隐藏的旧结果 / 别的章节的「我的答案」也在文本里** → 待完成的测验页
+（题量 5、待完成）被判成「已交卷的批阅结果」→ 跳过不做 →
+taskpoint 永远 pending → 下一节永远卡住。
+
+**修法**：`isResultPage()` 改成扫叶子元素，**文字所在元素必须真的可见**
+（computed display/visibility/opacity + getBoundingClientRect + 视口交集）。
+一个元素都扫不到（测试桩）才退回老的整页文本判断。
+
+**根因 2**：`_gotoNextTaskTab()` 只要「有下一个任务点」就切过去 ——
+当前在「1 视频」任务点、视频还没播完（或播放器还没加载）也被切到「2 章节测验」。
+
+**修法**：`_gotoNextTaskTab()` 里，当前任务是视频/音频时要求
+**本章可见视频全部 `_isDoneV`** 才允许切走，否则返回 false（先播视频）。
+
+**测试**：`verify-resultpage` / `verify-round2` / `verify-nexttab` /
+`verify-multitask` 的桩视频补成「已播完」或加可见性数据，适配新规则。
+全量 38 套件 1108 项，全绿。
+---

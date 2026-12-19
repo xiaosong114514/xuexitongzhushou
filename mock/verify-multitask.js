@@ -235,6 +235,8 @@ function load(opts) {
 
     {
         const { CX, ev, tab2, nextBtn } = load({ curTab: 1 });
+        // 【v2.53】在视频任务点上，要视频已播完才允许切去测验
+        CX.VideoModule._collectAllVideos = () => [{ duration: 100, currentTime: 100 }];
 
         const moved = await CX.Navigator.next();
         await sleep(80);
@@ -297,6 +299,8 @@ function load(opts) {
 
     {
         const { CX } = load({ curTab: 1 });
+        // 【v2.53】在视频任务点上，要视频已播完才允许切去测验
+        CX.VideoModule._collectAllVideos = () => [{ duration: 100, currentTime: 100 }];
         check('★ 有 epoch 机制', typeof CX.Navigator.epoch === 'number',
             String(CX.Navigator.epoch));
 

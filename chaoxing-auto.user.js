@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.52.0
+// @version      2.53.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -3403,17 +3403,60 @@
             try {
                 const body = document.body;
                 if (!body) return false;
-                // 【v2.48】用 innerText：章节里多个任务点标签共用一份 DOM
-                // （切标签只是显示/隐藏）。用 textContent 会把隐藏的
-                // 测验结果也算进来 —— 切到「8 阅读」后还一直觉得是结果页，
-                // 于是反复「直接进入下一节 → 任务点未完成 → 切过去」死循环。
-                const raw = (typeof body.innerText === 'string') ? body.innerText : body.textContent;
-                const txt = String(raw || '').replace(/\s+/g, '');
-                if (!txt) return false;
 
-                if (txt.includes('我的答案')) return true;
-                if (/得分[:：]?\d+(\.\d+)?/.test(txt)) return true;
-                if (/重新测验|再次测验|查看详情|已交卷|已提交/.test(txt)) return true;
+                // 【v2.53】必须「看得见」才算结果页。
+                // 章节里多个任务点共用一份 DOM：隐藏的旧结果 / 别的章节的结果
+                // 用 innerText 也能读到（它只排 display:none，不排 visibility:hidden
+                // 和移出屏幕的）。于是待完成的测验页也被判成「已交卷的批阅结果」，
+                // 脚本直接跳过不做题 → 任务点永远完不成 → 「下一节」永远卡住。
+                const vis = (el) => {
+                    try {
+                        const win = el.ownerDocument && el.ownerDocument.defaultView;
+                        const cs = (win && win.getComputedStyle)
+                            ? win.getComputedStyle(el) : null;
+                        if (cs && (cs.display === 'none' || cs.visibility === 'hidden'
+                            || cs.opacity === '0')) return false;
+                        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                        if (!r || (Number(r.width) || 0) <= 0 || (Number(r.height) || 0) <= 0) {
+                            return false;
+                        }
+                        const iw = Number(win && win.innerWidth) || 0;
+                        const ih = Number(win && win.innerHeight) || 0;
+                        if (iw > 0 && ih > 0
+                            && (r.right <= 0 || r.bottom <= 0 || r.left >= iw || r.top >= ih)) {
+                            return false;
+                        }
+                        return true;
+                    } catch (e) { return true; }
+                };
+
+                let hit = false;
+                let scanned = 0;
+                try {
+                    const nodes = body.querySelectorAll('*');
+                    scanned = nodes ? nodes.length : 0;
+                    for (const el of nodes) {
+                        if (el.children && el.children.length > 2) continue;   // 只看叶子
+                        const t = String(el.textContent || '').replace(/\s+/g, '');
+                        if (!t || t.length > 60) continue;
+                        const yes = t.includes('我的答案')
+                            || /得分[:：]?\d+(\.\d+)?/.test(t)
+                            || /重新测验|再次测验|查看详情|已交卷|已提交/.test(t);
+                        if (yes && vis(el)) { hit = true; break; }
+                    }
+                } catch (e) { /* 忽略 */ }
+                if (hit) return true;
+                if (!scanned) {
+                    // 一个元素都扫不到（测试桩 / 极端情况）→ 退回旧的整体文本判断
+                    const raw = (typeof body.innerText === 'string')
+                        ? body.innerText : body.textContent;
+                    const txt = String(raw || '').replace(/\s+/g, '');
+                    if (!txt) return false;
+                    if (txt.includes('我的答案')) return true;
+                    if (/得分[:：]?\d+(\.\d+)?/.test(txt)) return true;
+                    if (/重新测验|再次测验|查看详情|已交卷|已提交/.test(txt)) return true;
+                }
+                return false;
             } catch (e) { /* 忽略 */ }
             return false;
         },
@@ -8472,6 +8515,24 @@
             }
 
             let next = tabs.find(t => t.num === curNum + 1);
+
+            // 【v2.53】当前在「视频/音频」任务点 → 视频还没播完（或播放器还没加载）
+            // 就先别切走。否则就是「视频还没开始播放就跳到答题」，
+            // 视频任务点永远做不完 → 下一节永远卡住。
+            try {
+                const curTab = tabs.find(t => t.num === curNum);
+                if (curTab && /视频|音频/.test(curTab.kind)) {
+                    let vids = [];
+                    try { vids = VideoModule._collectAllVideos() || []; }
+                    catch (e) { vids = []; }
+                    const allDone = vids.length > 0
+                        && vids.every(v => VideoModule._isDoneV(v));
+                    if (!allDone) {
+                        log.info('当前在视频任务点、视频还没播完（或播放器还没加载）—— 先不切走');
+                        return false;
+                    }
+                }
+            } catch (e) { /* 忽略 */ }
             if (!next) {
                 // 【v2.46.2】任务点编号不一定是 1,2,3… —— 学习通会把「8 阅读」
                 // 这种编号大的排在最后（实测：1 视频 / 2 章节测验 / 8 阅读）。
@@ -9274,7 +9335,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.52.0 已加载`);
+        log.info(`学习通自动化助手 v2.53.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

@@ -161,7 +161,7 @@ function load() {
         ];
         O._findTaskTabs = () => tabs;
         O._isTabActive = () => false;
-        CX.VideoModule._collectAllVideos = () => [{}];   // 有可见视频
+        CX.VideoModule._collectAllVideos = () => [{ duration: 100, currentTime: 100 }];   // 可见且已播完
 
         let clicked = 0;
         CX.Humanizer.click = async () => { clicked++; };
@@ -184,7 +184,7 @@ function load() {
         ];
         O._findTaskTabs = () => tabs;
         O._isTabActive = () => false;
-        CX.VideoModule._collectAllVideos = () => [{}];
+        CX.VideoModule._collectAllVideos = () => [{ duration: 100, currentTime: 100 }];
 
         let clicked = 0;
         CX.Humanizer.click = async () => { clicked++; };

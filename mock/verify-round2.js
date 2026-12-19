@@ -369,6 +369,8 @@ function load(opts) {
         {
             const tabs = makeTabs(1);
             const CX = load({ tabCandidates: tabs.all });
+            // 【v2.53】在视频任务点上要「视频已播完」才允许切走
+            CX.VideoModule._collectAllVideos = () => [{ duration: 100, currentTime: 100 }];
 
             const switched = await CX.Orchestrator._gotoNextTaskTab();
             await sleep(60);
