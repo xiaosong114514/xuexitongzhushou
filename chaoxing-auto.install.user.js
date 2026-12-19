@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.56.0.install
+// @version      2.57.0.install
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -296,6 +296,9 @@
 
 
             maxRunMinutes: 90,
+
+
+            mutePlayback: true,
 
 
 
@@ -742,6 +745,9 @@
             //   true  = 隐藏弹层 + 继续播放（用户要求「遇到弹题直接接着播」）
             //   false = 不隐藏，只尝试点「继续播放 / 跳过 / 关闭」
             skipVideoPopup: true,
+
+            // 【v2.57】播放时静音（学习通会让视频重新出声，这里每轮补回静音）
+            mutePlayback: true,
 
             // 【自动提交】开 = 章节测验填完后自动提交，不用再点按钮。
             // 默认关（手动点「提交测验」更安全）；面板上有开关可随时切。
@@ -5917,21 +5923,6 @@
                 }
             } catch (e) { /* 忽略 */ }
 
-            // 【v2.56】窗口失焦（在别的窗口打字 / 被别的窗口盖住）时，学习通同样会
-            // 暂停视频。此时还按秒硬顶，会把 maxResumeAttempts(8) 的额度几秒内耗光
-            // → 「恢复播放连续失败，已放弃」以后就永远不再恢复了。
-            // 失焦时先不顶；重新获得焦点由 _tick 里的焦点检测负责恢复。
-            try {
-                if (typeof document.hasFocus === 'function' && !document.hasFocus()) {
-                    if (!this._blurNoted) {
-                        this._blurNoted = true;
-                        log.info('学习通窗口不在焦点上 —— 先不硬顶播放（切回来会自动继续）');
-                    }
-                    return;
-                }
-                this._blurNoted = false;
-            } catch (e) { /* 忽略 */ }
-
             const delay = CFG.human.resumeDelayMs !== undefined
                 ? CFG.human.resumeDelayMs : 400;
 
@@ -5949,7 +5940,18 @@
                     // 只提示一次，避免每个 pause 事件都刷一条
                     if (!this._gaveUpLogged) {
                         this._gaveUpLogged = true;
+                        this._giveUpAt = Date.now();
                         log.warn('恢复播放连续失败，已放弃（可手动点一下播放键）');
+                    }
+                    // 【v2.57】放弃不是永久的 —— 60 秒后再试一轮。
+                    // 以前 _resumeAttempts 到 8 就再也回不来了：
+                    // 就算页面回到前台、平台不再暂停，视频也永远停在那。
+                    if (Date.now() - (this._giveUpAt || 0) > 60000) {
+                        this._resumeAttempts = 0;
+                        this._gaveUpLogged = false;
+                        this._giveUpAt = 0;
+                        log.info('距上次放弃已过 60 秒 —— 再试一次恢复播放');
+                        return;
                     }
                     // 【关键】连 8 次都播不起来，很可能【抓错了播放器元素】，
                     // 而不是真的播不动。去复核一下有没有更可信的候选。
@@ -6646,6 +6648,12 @@
             const p = this._player;
             if (p) {
                 try {
+                    // 【v2.57】恢复播放前先确认静音（平台重同步后会把 muted 重新打开）
+                    try {
+                        if (CFG.behavior.mutePlayback !== false) {
+                            if (typeof p.muted === 'function') p.muted(true);
+                        }
+                    } catch (e) { /* 忽略 */ }
                     p.play();
                     log.debug('通过 videojs 恢复播放', tag || '');
                     return true;
@@ -6654,6 +6662,7 @@
             const v = this.video;
             if (v) {
                 try {
+                    if (CFG.behavior.mutePlayback !== false) v.muted = true;
                     const r = v.play();
                     if (r && r.catch) r.catch(() => { });
                     return true;
@@ -6888,6 +6897,27 @@
                 // 所以这里天然就是"从上一个往后推进"，不会回头。
                 // ------------------------------------------------------
                 const rest = this._unfinishedVideos(finished);
+                // 【v2.57】只往后找 —— 队列里排在 finished 前的视频，
+                // 就算被误判成"没播完"（元素被平台重建 → _doneVids 的标记丢了），
+                // 也绝不能再回头播。用户反复看到的
+                // 「播完（二）又回到第一个视频」就是这么来的。
+                try {
+                    const q0 = this._videoQueue();
+                    const iFin = q0.indexOf(finished);
+                    if (iFin >= 0) {
+                        const onlyAfter = rest.filter(v => q0.indexOf(v) > iFin);
+                        if (onlyAfter.length !== rest.length) {
+                            log.info(`本页还有 ${rest.length - onlyAfter.length} 个排在后面的`
+                                + '（已播过的）视频被误判成未播完 —— 跳过，不回头');
+                        }
+                        if (onlyAfter.length) {
+                            rest.length = 0;
+                            rest.push.apply(rest, onlyAfter);
+                        } else {
+                            rest.length = 0;
+                        }
+                    }
+                } catch (e) { /* 忽略 */ }
                 if (rest.length) {
                     const next = rest[0];
                     try {
@@ -7147,6 +7177,20 @@
                     log.info('视频已不可见（切到别的任务点/标签了）→ 停止监控');
                     this.stop({ keepPlaying: true });
                     return;
+                }
+            } catch (e) { /* 忽略 */ }
+
+            // 【v2.57】确保静音。
+            // 学习通在「重新同步播放器」之后会把 muted 重置成 false（自动播放
+            // 又被改成有声），这里每轮补回来。默认静音，配置 behavior.mutePlayback=false 可关。
+            try {
+                if (CFG.behavior.mutePlayback !== false && !v.muted) {
+                    v.muted = true;
+                    try { if (this._player && this._player.muted) this._player.muted(true); } catch (e) { /* 忽略 */ }
+                    if (!this._muteNoted) {
+                        this._muteNoted = true;
+                        log.info('已重新静音播放');
+                    }
                 }
             } catch (e) { /* 忽略 */ }
 
@@ -10076,7 +10120,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.56.0 已加载`);
+        log.info(`学习通自动化助手 v2.57.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

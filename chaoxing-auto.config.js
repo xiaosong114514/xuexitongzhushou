@@ -300,6 +300,9 @@ window.CX_CONFIG = {
         // 防止挂机一整夜产生异常数据。
         maxRunMinutes: 90,
 
+        // 【v2.57】播放时静音（默认开）
+        mutePlayback: true,
+
         // 【自动提交】true = 章节测验填完自动提交（面板上有开关）。
         // false（默认）= 填完停下，等你手动点「提交测验」。
         autoSubmit: false,
