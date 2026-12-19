@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.55.1.install
+// @version      2.56.0.install
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -5917,6 +5917,21 @@
                 }
             } catch (e) { /* 忽略 */ }
 
+            // 【v2.56】窗口失焦（在别的窗口打字 / 被别的窗口盖住）时，学习通同样会
+            // 暂停视频。此时还按秒硬顶，会把 maxResumeAttempts(8) 的额度几秒内耗光
+            // → 「恢复播放连续失败，已放弃」以后就永远不再恢复了。
+            // 失焦时先不顶；重新获得焦点由 _tick 里的焦点检测负责恢复。
+            try {
+                if (typeof document.hasFocus === 'function' && !document.hasFocus()) {
+                    if (!this._blurNoted) {
+                        this._blurNoted = true;
+                        log.info('学习通窗口不在焦点上 —— 先不硬顶播放（切回来会自动继续）');
+                    }
+                    return;
+                }
+                this._blurNoted = false;
+            } catch (e) { /* 忽略 */ }
+
             const delay = CFG.human.resumeDelayMs !== undefined
                 ? CFG.human.resumeDelayMs : 400;
 
@@ -6896,12 +6911,35 @@
                 // 让顶层 Navigator.next() 里的闸门去判断更准。
                 // ------------------------------------------------------
                 if (Frame.isTop()) {
-                    const gate = await this._confirmTaskPoint('播放结束');
-                    if (gate === 'pending' || gate === 'aborted') {
-                        // pending 时 restartFromStart() 已经把监控重新挂上了，
-                        // 这里直接返回，让重播继续跑 —— 不 stop、不翻页。
-                        if (gate === 'aborted') this.stop();
-                        return;
+                    // 【v2.56】本章还有别的「视频」任务点（例如 视频（一）/ 视频（二））：
+                    // 另一个视频还没播 → 整章任务点肯定还没完成。
+                    // 这时再等 _confirmTaskPoint 会空等 90 秒 → 判定 pending →
+                    // restartFromStart() 把刚看完的视频**从头重播**
+                    // （用户反馈的「已经播完一个却从头开始」）。
+                    // 直接交给 Navigator.next() 去切下一个视频任务点。
+                    let moreVideoTab = false;
+                    try {
+                        const tabs2 = Orchestrator._findTaskTabs();
+                        const vtabs = tabs2.filter(t => /视频|音频/.test(t.kind));
+                        if (vtabs.length > 1) {
+                            const act2 = tabs2.find(t => Orchestrator._isTabActive(t));
+                            const ai = act2 ? tabs2.indexOf(act2) : -1;
+                            moreVideoTab = (ai >= 0)
+                                ? vtabs.some(vt => tabs2.indexOf(vt) > ai)
+                                : true;
+                        }
+                    } catch (e) { /* 忽略 */ }
+
+                    if (moreVideoTab) {
+                        log.info('本章还有别的视频任务点 —— 不等任务点确认，直接切过去');
+                    } else {
+                        const gate = await this._confirmTaskPoint('播放结束');
+                        if (gate === 'pending' || gate === 'aborted') {
+                            // pending 时 restartFromStart() 已经把监控重新挂上了，
+                            // 这里直接返回，让重播继续跑 —— 不 stop、不翻页。
+                            if (gate === 'aborted') this.stop();
+                            return;
+                        }
                     }
                 }
 
@@ -7082,6 +7120,24 @@
         async _tick() {
             const v = this.video;
             if (!v || this._stopped) return;
+
+            // 【v2.56】窗口重新获得焦点 → 学习通失焦时会暂停视频，
+            // 这时恢复一次并把重试额度（maxResumeAttempts）放回去。
+            // 用轮询检测而不是 window focus 事件：focus 事件太嘈杂
+            // （播放器内部元素聚焦也会触发），以前因此形成 play→focus→play 死循环。
+            try {
+                const focused = (typeof document.hasFocus === 'function')
+                    ? document.hasFocus() : true;
+                if (this._wasFocused === false && focused) {
+                    this._blurNoted = false;
+                    if (this._resumeAttempts >= (CFG.human.maxResumeAttempts || 8)) {
+                        if (this._allowResume()) this._resumeAttempts = 0;
+                    }
+                    log.info('窗口重新获得焦点 → 重新同步播放状态');
+                    this._forceResync('窗口获得焦点');
+                }
+                this._wasFocused = focused;
+            } catch (e) { /* 忽略 */ }
 
             // 【v2.45.3】播放器已经不可见（切到别的任务点标签、或者 iframe 被隐藏）
             // → 它不再"在播"，停止监控。否则顶层会一直把它当"还在播的视频"，
@@ -10020,7 +10076,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.55.1 已加载`);
+        log.info(`学习通自动化助手 v2.56.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

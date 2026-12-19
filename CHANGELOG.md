@@ -2203,3 +2203,28 @@ GitHub raw 上的 header 是 `2.54\.0.install`。
 
 **验证**：全量 38 套件 1111 项，全绿。
 ---
+
+### 65. 失焦后「恢复播放连续失败已放弃」+ 一章两个视频时从头重播（v2.56.0）
+
+**用户反馈**：
+- 视频 0:07 / 19:42 停着，日志 `恢复播放（轮询检测，第 5→8 次）` → `已放弃`，之后不再自动恢复
+- 这一章有两个视频（治学方法与学位论文写作 一 / 二），播完一个后**从头开始播**
+
+**根因 1**：学习通在**窗口失焦**（切到别的窗口）时也会暂停视频。脚本 `_scheduleResume`
+只挡了 `document.hidden`，没挡失焦 → 失焦时每秒硬顶一次，8 次额度几秒就耗光 →
+「已放弃」；回到窗口后又没有恢复信号 → 永远停着。
+
+**修法**：
+- `_scheduleResume`：`!document.hasFocus()` 时也「先不硬顶」（只 log 一次）
+- `_tick` 里轮询 `document.hasFocus()`：false→true 时 `_allowResume()` 放回额度 +
+  `_forceResync('窗口获得焦点')`（不用 window focus 事件 —— 之前踩过 play→focus→play 死循环）
+
+**根因 2**：`_finishAndNext` 播完一个视频后统一走 `_confirmTaskPoint()`，它看的是
+**整章任务点**；本章还有第二个视频没播 → pending → 等 90 秒 → `restartFromStart()`
+把刚看完的视频**从头重播**。
+
+**修法**：`_finishAndNext` 里先看 `_findTaskTabs()` 还有没有排在后面的「视频/音频」
+任务点；有就跳过 `_confirmTaskPoint`，直接 `Navigator.next()` 去切下一个视频。
+
+**验证**：全量 38 套件 1111 项，全绿。
+---
