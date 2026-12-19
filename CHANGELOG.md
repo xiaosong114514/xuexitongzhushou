@@ -2148,3 +2148,38 @@ taskpoint 永远 pending → 下一节永远卡住。
 
 **验证**：`verify-resultpage` 加 1 项。全量 38 套件 1109 项，全绿。
 ---
+
+### 63. 测验结果页被当成「视频页」无限循环 + 片尾 6 秒卡死（v2.55.0）
+
+**用户截图（03:45:40）**：
+
+```
+检测到视频页
+=== 开始处理视频 ===
+正在等待的视频已不可见 —— 停止监控，重新判断当前页
+检测到视频页
+=== 开始处理视频 ===
+```
+
+状态「轮询中…」，页面上明明是「我的答案 A 50 分 / C 50 分」的批阅结果。
+
+**根因 1**：`VideoModule.isVideoPage()` 的 URL 兜底是
+
+```js
+/mycourse\/studentstudy|ananas\/modules/i.test(location.href)
+```
+
+`mycourse/studentstudy`（章节页）和 `ananas/modules/work`（测验 iframe）**全都命中** →
+测验页/结果页也被判成视频页 → `run()` 找不到播放器 → `handleCurrentPage` 返回 false →
+runAuto 永远「轮询中…」，**不翻页**。
+
+**修法**：`isVideoPage()` 只认「有看得见的播放器」或「URL 是 `ananas/modules/video`」。
+
+**根因 2（第一张截图）**：视频停在 **18:48 / 18:54**（99.5%），平台暂停、resume 连续失败
+8 次后放弃 → 永远差那 6 秒 → 永远不翻页。状态栏还显示「视频 0.3%」。
+
+**修法**：`_tick` 的第 1 步加一个「片尾容忍」：`paused && currentTime ≥ duration × 0.985`
+也按播完处理（`_finishAndNext('轮询检测')`）。
+
+**验证**：`verify-nexttab` 加 2 项。全量 38 套件 1109 项，全绿。
+---

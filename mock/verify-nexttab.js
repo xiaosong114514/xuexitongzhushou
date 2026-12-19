@@ -277,6 +277,11 @@ function load() {
             codeOnly.includes('groupByDepth'));
         check('★ 视频任务点没加载完不跳去答题',
             codeOnly.includes('但播放器还没加载出来'));
+        // 【v2.55】isVideoPage 不能只看 URL（studentstudy / ananas/modules 全命中）
+        check('★ isVideoPage 只认可见播放器或视频模块帧',
+            codeOnly.includes('this._collectAllVideos().length > 0) return true')
+            && codeOnly.includes('ananas\\/modules\\/video'));
+        check('★ 停在片尾 98.5% 也算播完', codeOnly.includes('0.985'));
     }
 
     /* ---------- 5. 隐藏标签页里的视频判为不可见（v2.45.3） ---------- */

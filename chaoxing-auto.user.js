@@ -4720,8 +4720,17 @@
         },
 
         isVideoPage() {
-            return !!(this.findVideo() && this.findVideo().duration > 0)
-                || /mycourse\/studentstudy|ananas\/modules/i.test(location.href);
+            // 【v2.55】不能只看 URL 正则 —— `mycourse/studentstudy`（章节页）
+            // 和 `ananas/modules/work`（章节测验 iframe）都会命中
+            // /mycourse\/studentstudy|ananas\/modules/i，
+            // 于是**测验页/结果页也会被当成视频页** → run() 找不到播放器 →
+            // 日志「检测到视频页 → 开始处理视频 → 正在等待的视频已不可见」
+            // 无限循环 → runAuto 一直在「轮询中…」，永远不翻页。
+            try {
+                if (this._collectAllVideos().length > 0) return true;   // 有看得见的播放器
+            } catch (e) { /* 忽略 */ }
+            // 只有明确是「视频模块」的帧才按视频页处理
+            return /ananas\/modules\/video/i.test(location.href);
         },
 
         /**
@@ -6471,7 +6480,13 @@
             }
 
             // 1. 播放结束（事件没触发时的兜底）
-            if (v.ended || (v.duration && v.currentTime >= v.duration - 0.5)) {
+            // 【v2.55】停在片尾（≥98.5%）又恢复不了播放 → 也按播完处理。
+            // 实测：18:48/18:54 卡在最后几秒、resume 连续失败 8 次后放弃 →
+            // 视频永远差那 6 秒、永远不翻页。
+            const nearEnd = !!(v.duration && v.duration > 0
+                && Number(v.currentTime) >= Number(v.duration) * 0.985);
+            if (v.ended || (v.duration && v.currentTime >= v.duration - 0.5)
+                || (v.paused && nearEnd)) {
                 await this._finishAndNext('轮询检测');
                 return;
             }
@@ -9352,7 +9367,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.54.0 已加载`);
+        log.info(`学习通自动化助手 v2.55.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
