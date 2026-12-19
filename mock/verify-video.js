@@ -452,7 +452,11 @@ async function startVideo(configure, opts) {
         video._fire('ended');
         await sleep(2500);
 
-        check('★ 没有翻页', navCalls === 0, `翻页 ${navCalls} 次`);
+        // 【v2.59】播完后不再自己卡在 _confirmTaskPoint 等「整章任务点」确认
+        // （等 90 秒 → 判定 pending → 从头重播），而是直接交给 Navigator.next()；
+        // 「任务点没完成不许切章」由 next() 里的闸门负责。
+        check('★ 播完后交给 Navigator.next()（能不能翻由闸门判断）',
+            navCalls === 1, `翻页 ${navCalls} 次`);
     }
 
     /* ---------- 8b. 到达末尾不重复触发 ---------- */

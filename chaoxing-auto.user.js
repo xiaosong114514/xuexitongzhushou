@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.58.0
+// @version      2.59.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -6336,36 +6336,15 @@
                 // 让顶层 Navigator.next() 里的闸门去判断更准。
                 // ------------------------------------------------------
                 if (Frame.isTop()) {
-                    // 【v2.56】本章还有别的「视频」任务点（例如 视频（一）/ 视频（二））：
-                    // 另一个视频还没播 → 整章任务点肯定还没完成。
-                    // 这时再等 _confirmTaskPoint 会空等 90 秒 → 判定 pending →
-                    // restartFromStart() 把刚看完的视频**从头重播**
-                    // （用户反馈的「已经播完一个却从头开始」）。
-                    // 直接交给 Navigator.next() 去切下一个视频任务点。
-                    let moreVideoTab = false;
-                    try {
-                        const tabs2 = Orchestrator._findTaskTabs();
-                        const vtabs = tabs2.filter(t => /视频|音频/.test(t.kind));
-                        if (vtabs.length > 1) {
-                            const act2 = tabs2.find(t => Orchestrator._isTabActive(t));
-                            const ai = act2 ? tabs2.indexOf(act2) : -1;
-                            moreVideoTab = (ai >= 0)
-                                ? vtabs.some(vt => tabs2.indexOf(vt) > ai)
-                                : true;
-                        }
-                    } catch (e) { /* 忽略 */ }
-
-                    if (moreVideoTab) {
-                        log.info('本章还有别的视频任务点 —— 不等任务点确认，直接切过去');
-                    } else {
-                        const gate = await this._confirmTaskPoint('播放结束');
-                        if (gate === 'pending' || gate === 'aborted') {
-                            // pending 时 restartFromStart() 已经把监控重新挂上了，
-                            // 这里直接返回，让重播继续跑 —— 不 stop、不翻页。
-                            if (gate === 'aborted') this.stop();
-                            return;
-                        }
-                    }
+                    // 【v2.59】不再用 _confirmTaskPoint() 卡在「整章任务点」上等。
+                    // 实测：视频播完，平台还没记账（「章节图标 3/4 已完成」）
+                    // → 等 90 秒 → 判定 pending → restartFromStart() 倒回去从头重播
+                    // → 用户看到「不会自动跳到下一个视频」。
+                    // 播完直接交给 Navigator.next()：
+                    //   · 本章还有别的任务点（章节测验等）→ 闸门会切过去
+                    //   · 平台还没记账 → 闸门里 _maybeReloadForPendingTP 自动刷新同步
+                    //   · 真的不让翻 → blocked，等下一轮
+                    log.info('视频播完 —— 交给翻页闸门处理（切任务点 / 刷新同步 / 下一节）');
                 }
 
                 this.stop();
@@ -9515,7 +9494,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.58.0 已加载`);
+        log.info(`学习通自动化助手 v2.59.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
