@@ -282,6 +282,11 @@ function load() {
             codeOnly.includes('this._collectAllVideos().length > 0) return true')
             && codeOnly.includes('ananas\\/modules\\/video'));
         check('★ 停在片尾 98.5% 也算播完', codeOnly.includes('0.985'));
+        // 【v2.58】videojs 播放器缓存要绑定当前 <video>，换视频要清缓存
+        check('★ _videojsPlayer 会校验 player 属于当前 video',
+            codeOnly.includes('belongs(this._player)'));
+        check('★ _switchTo 会清掉 _player',
+            /_switchTo\([\s\S]{0,2000}this\._player = null/.test(codeOnly));
     }
 
     /* ---------- 5. 隐藏标签页里的视频判为不可见（v2.45.3） ---------- */

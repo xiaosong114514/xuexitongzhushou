@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.57.0
+// @version      2.58.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -5916,6 +5916,9 @@
             } catch (e) { /* 忽略 */ }
 
             this.video = v;
+            // 【v2.58】换视频必须丢掉旧的 videojs 播放器实例 ——
+            // 否则恢复播放的指令会发到【上一个视频】的播放器上。
+            this._player = null;
             this._lastTime = 0;
             this._stuckCount = 0;
             this._resumeAttempts = 0;
@@ -5949,18 +5952,63 @@
          * 脚本却已经翻到下一章」这个问题。
          * ================================================================== */
 
-        /** 找到学习通页面里的 videojs 播放器实例（找不到返回 null） */
+        /** 找到「当前这个 <video>」对应的 videojs 播放器实例 */
         _videojsPlayer() {
-            if (this._player) return this._player;
-            const ids = ['video_html5_api', 'videoHtml5'];
+            const v = this.video || null;
 
-            for (const win of TaskPoint._windows()) {
+            // 【v2.58】必须确认播放器实例管的就是当前这个 <video>。
+            // 以前只要 this._player 有值就直接返回，而 _switchTo() 又没清它 ——
+            // 一章两个视频时，缓存里是【第一个视频】的播放器，
+            // _resumePlay() 一调 p.play() 播的就是第一个视频
+            //（用户："只要我一动就回到第一个视频 / 恢复播放的指令发错视频"）。
+            const belongs = (p) => {
+                if (!p) return false;
+                if (!v) return true;
+                try {
+                    const tech = (typeof p.tech === 'function') ? p.tech() : null;
+                    const el = tech
+                        ? (typeof tech.el === 'function' ? tech.el() : tech.el_) : null;
+                    if (el) return el === v;
+                } catch (e) { /* 忽略 */ }
+                try {
+                    if (typeof p.el === 'function') {
+                        const root = p.el();
+                        if (root && root.querySelector) {
+                            const q = root.querySelector('video');
+                            if (q) return q === v;
+                        }
+                    }
+                } catch (e) { /* 忽略 */ }
+                return true;    // 判断不了，维持原逻辑
+            };
+
+            if (this._player) {
+                if (belongs(this._player)) return this._player;
+                this._player = null;
+            }
+
+            // 优先在「当前 <video> 所在的 window」里找 ——
+            // 不能随便拿 TaskPoint._windows() 的第一个，那可能是别的视频帧的播放器。
+            const wins = [];
+            try {
+                if (v && v.ownerDocument && v.ownerDocument.defaultView) {
+                    wins.push(v.ownerDocument.defaultView);
+                }
+            } catch (e) { /* 忽略 */ }
+            try {
+                for (const w of TaskPoint._windows()) {
+                    if (wins.indexOf(w) < 0) wins.push(w);
+                }
+            } catch (e) { /* 忽略 */ }
+
+            const ids = ['video_html5_api', 'videoHtml5'];
+            for (const win of wins) {
                 try {
                     if (typeof win.videojs !== 'function') continue;
                     for (const id of ids) {
                         try {
                             const p = win.videojs(id);
-                            if (p && typeof p.play === 'function') {
+                            if (p && typeof p.play === 'function' && belongs(p)) {
                                 this._player = p;
                                 return p;
                             }
@@ -5989,7 +6037,10 @@
 
         /** 恢复播放：有 player 走 player，否则退回 <video>.play() */
         _resumePlay(tag) {
-            const p = this._player;
+            // 【v2.58】用 _videojsPlayer()（带「是否管当前 <video>」校验），
+            // 不再直接拿缓存的 this._player —— 那可能是上一个视频的播放器。
+            let p = null;
+            try { p = this._videojsPlayer(); } catch (e) { p = this._player; }
             if (p) {
                 try {
                     // 【v2.57】恢复播放前先确认静音（平台重同步后会把 muted 重新打开）
@@ -9464,7 +9515,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.57.0 已加载`);
+        log.info(`学习通自动化助手 v2.58.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

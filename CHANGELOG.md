@@ -2251,3 +2251,29 @@ GitHub raw 上的 header 是 `2.54\.0.install`。
 
 **验证**：全量 38 套件 1111 项，全绿。
 ---
+
+### 67. 恢复播放的指令发给了「上一个视频」的播放器（v2.58.0）
+
+**用户猜测**：恢复播放的指令发错视频了？ —— 猜对了。
+
+**根因**：
+- `_videojsPlayer()` 里 `if (this._player) return this._player;` 无条件返回缓存
+- `_switchTo()` 切到第二个视频时**没有清掉 `_player`**
+- `_resumePlay()` 直接 `const p = this._player; p.play()`
+
+一章两个视频（一）（二）时，缓存的是**视频（一）**的 videojs 实例；
+视频（二）被平台暂停 → 脚本「恢复播放」→ `p.play()` 播的却是视频（一）→
+「只要我一动就回到第一个视频」。
+
+另外 `_videojsPlayer()` 遍历 `TaskPoint._windows()` 取第一个有实例的窗口，
+也可能是另一个视频帧的播放器。
+
+**修法**：
+- `_videojsPlayer()`：先校验缓存实例是否**真的在管当前 `this.video`**
+  （`p.tech().el()` 或 `p.el().querySelector('video')` 对上 `this.video`），
+  对不上就丢掉重找；查找顺序也改成**先看 `this.video.ownerDocument.defaultView`**
+- `_switchTo()`：`this._player = null`（换视频丢缓存）
+- `_resumePlay()`：改走 `_videojsPlayer()`（带校验），不再直接拿 `_player`
+
+**验证**：`verify-nexttab` 加 2 项。全量 38 套件 1111 项，全绿。
+---
