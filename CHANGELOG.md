@@ -2183,3 +2183,23 @@ runAuto 永远「轮询中…」，**不翻页**。
 
 **验证**：`verify-nexttab` 加 2 项。全量 38 套件 1109 项，全绿。
 ---
+
+### 64. @version 被写成 `2.54\.0` → 脚本猫更新失败（v2.55.1）
+
+**用户反馈**：点更新后 ScriptCat 页面报错
+`NotFoundError: Failed to execute 'removeChild' on 'Node'`（options.html 的 React 崩溃），
+版本没变。
+
+**根因**：v2.54.0 / v2.55.0 的版本号替换用了 PowerShell 的 `-replace`，
+替换串里写了 `2.54\.0` —— `\.` 在 .NET 替换串里是**字面反斜杠 + 点**，
+所以 header 变成了 `// @version      2.54\.0`（非法版本号）。
+ScriptCat 解析不了版本 → 更新失败 → 弹出它自己的 options 页崩溃。
+
+查证：ScriptCat 的 IndexedDB 里记录的已安装版本还是 **2.53.0**（03:56 的日志）；
+GitHub raw 上的 header 是 `2.54\.0.install`。
+
+**修法**：直接把 header 改回 `2.55.1`（替换串里不带反斜杠），重新构建发布。
+（以后版本号替换一律用不含 `\.` 的字符串。）
+
+**验证**：全量 38 套件 1111 项，全绿。
+---
