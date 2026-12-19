@@ -294,6 +294,9 @@ function load(opts) {
             /handleCurrentPage[\s\S]{0,3000}isResultPage\(\)/.test(codeOnly));
         check('★ 结果页返回 result',
             /isResultPage\(\)[\s\S]{0,300}return 'result'/.test(codeOnly));
+        // 【v2.54】本页测验之前就已经答过 → 也要按已交卷处理，别原地轮询
+        check('★ 已答过的测验按已交卷处理',
+            codeOnly.includes('按已交卷处理，去下一节'));
         check('★ _tick 检查播放器是否还在文档里',
             codeOnly.includes('document.contains') &&
             codeOnly.includes('播放器已从页面移除'));

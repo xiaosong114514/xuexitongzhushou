@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.53.0.install
+// @version      2.54\.0.install
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -9567,6 +9567,23 @@
                 if (r && CFG.behavior.autoSubmit) {
                     await this._autoSubmitQuiz();
                 }
+                if (!r) {
+                    // 【v2.54】本页测验之前已经答过 → run() 直接跳过并返回 false。
+                    // 以前这里 return false → runAuto 每 5 秒轮询、永远不翻页
+                    // —— 就是「看完视频后不动了 / 不会自动下一个」。
+                    // 这种情况按「已交卷」处理，让上层继续走「下一节」。
+                    try {
+                        if (QuizModule.isResultPage()) return 'result';
+                        const sig = QuizModule._pageSig();
+                        const saved = QuizModule._getSavedSig();
+                        const answeredBefore = (QuizModule._doneSig && QuizModule._doneSig === sig)
+                            || (saved && saved.sig === sig);
+                        if (answeredBefore) {
+                            log.info('本页测验之前已经做过 —— 按已交卷处理，去下一节');
+                            return 'result';
+                        }
+                    } catch (e) { /* 忽略 */ }
+                }
                 return r ? 'quiz' : false;
             }
 
@@ -9988,7 +10005,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.53.0 已加载`);
+        log.info(`学习通自动化助手 v2.54.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
