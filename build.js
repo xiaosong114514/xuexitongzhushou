@@ -163,6 +163,16 @@ ${configCode.split('\n').map(l => (l.trim() ? '    ' + l : '')).join('\n')}
         process.exit(1);
     }
 
+    // 自检：@version 必须是合法版本号（不能有反斜杠之类的怪字符）
+    // 【教训 v2.55.1】PowerShell 的 -replace 替换串里 `\.` 是字面反斜杠 →
+    // header 变成 `2.54\.0` → ScriptCat 解析不了，更新直接失败。
+    const verM = combined.match(/\/\/\s*@version\s+(\S+)/);
+    if (!verM || !/^\d+(?:\.\d+){1,3}(?:\.install)?$/.test(verM[1])) {
+        console.error('  错误: @version 不合法:', verM ? verM[1] : '(找不到)');
+        process.exit(1);
+    }
+    console.log('  版本号:', verM[1], '✓');
+
     // 自检：确认配置块在主脚本之前
     const cfgIdx = combined.indexOf('window.CX_CONFIG');
     const mainIdx = combined.indexOf('const DEFAULT_CONFIG');
