@@ -166,10 +166,10 @@ window.CX_CONFIG = {
         },
 
         // 面板上显示的倍速按钮
-        ratePresets: [1, 1.25, 1.5, 2],
+        ratePresets: [1, 1.25, 1.5, 2, 3, 4],
 
         // 倍速上限，防止手滑设成明显异常的值
-        maxRate: 3,
+        maxRate: 8,
 
         // 【是否把倍速交给外部插件（如 Global Speed）】
         //

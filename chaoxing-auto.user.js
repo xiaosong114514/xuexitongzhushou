@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.60.0
+// @version      2.61.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -182,8 +182,8 @@
         // 速度控制（面板上可实时切换）
         speed: {
             pacing: { fast: 0.5, normal: 1.0, slow: 1.8 },
-            ratePresets: [1, 1.25, 1.5, 2],
-            maxRate: 3,
+            ratePresets: [1, 1.25, 1.5, 2, 3, 4],
+            maxRate: 8,
             // true = 倍速交给外部插件（如 Global Speed），脚本不碰 playbackRate
             externalController: false,
         },
@@ -600,15 +600,41 @@
         /** 面板上提供的倍速值（可配置） */
         get RATE_PRESETS() {
             const arr = (CFG.speed && Array.isArray(CFG.speed.ratePresets))
-                ? CFG.speed.ratePresets : [1, 1.25, 1.5, 2];
-            const ok = arr.filter(r => typeof r === 'number' && r > 0 && r <= 8);
-            return ok.length ? ok : [1, 1.25, 1.5, 2];
+                ? CFG.speed.ratePresets : [1, 1.25, 1.5, 2, 3, 4];
+            const ok = arr.filter(r => typeof r === 'number' && r > 0 && r <= 16);
+            return ok.length ? ok : [1, 1.25, 1.5, 2, 3, 4];
         },
 
         /** 倍速上限，防止手滑设成 16x 这种明显异常的值 */
         get maxRate() {
             const m = CFG.speed && CFG.speed.maxRate;
-            return (typeof m === 'number' && m > 0 && m <= 8) ? m : 4;
+            return (typeof m === 'number' && m > 0 && m <= 16) ? m : 8;
+        },
+
+        /**
+         * 【v2.61】内置倍速调节（替代 Global Speed 之类的外部插件）：
+         * 在 RATE_PRESETS 档位之间走，超出档位就 ±0.25 / 1x 步进。
+         * 面板上 `[` 减速 / `]` 加速。
+         */
+        bumpRate(dir) {
+            const presets = this.RATE_PRESETS.slice().sort((a, b) => a - b);
+            const cur = this.rate;
+            let target;
+            if (dir > 0) {
+                let i = -1;
+                for (let k = 0; k < presets.length; k++) {
+                    if (presets[k] > cur + 0.001) { i = k; break; }
+                }
+                target = (i >= 0) ? presets[i] : Math.min(this.maxRate, cur + 1);
+            } else {
+                let j = -1;
+                for (let k = 0; k < presets.length; k++) {
+                    if (presets[k] < cur - 0.001) j = k;
+                }
+                target = (j >= 0) ? presets[j] : Math.max(0.25, cur - 0.25);
+            }
+            if (Math.abs(target - cur) < 0.001) return false;
+            return this.setRate(target);
         },
 
         _pacing: 'normal',
@@ -6608,12 +6634,17 @@
 
             // 1. 播放结束（事件没触发时的兜底）
             // 【v2.55】停在片尾（≥98.5%）又恢复不了播放 → 也按播完处理。
-            // 实测：18:48/18:54 卡在最后几秒、resume 连续失败 8 次后放弃 →
-            // 视频永远差那 6 秒、永远不翻页。
+            // 【v2.61】但要等「恢复播放确实连续失败」之后才算 ——
+            // 以前只要 paused && ≥98.5% 就判播完：外部倍速插件（Global Speed）把
+            // 速度调高时视频频繁被暂停，脚本就**误判视频播完** → 翻页被闸门拦 →
+            // 回来又「恢复播放」→ 死循环（用户报的「误判播完、不断恢复播放」）。
             const nearEnd = !!(v.duration && v.duration > 0
                 && Number(v.currentTime) >= Number(v.duration) * 0.985);
+            const stuckNearEnd = nearEnd && v.paused
+                && (this._resumeAttempts >= (CFG.human.maxResumeAttempts || 8)
+                    || this._gaveUpLogged === true);
             if (v.ended || (v.duration && v.currentTime >= v.duration - 0.5)
-                || (v.paused && nearEnd)) {
+                || stuckNearEnd) {
                 await this._finishAndNext('轮询检测');
                 return;
             }
@@ -7616,6 +7647,10 @@
                                 `<button class="cx-mini" data-rate="${r}">${r}x</button>`
                             ).join('')}
                         </div>
+                        <!-- 【v2.61】内置倍速快捷键提示（原来要装 Global Speed） -->
+                        <div style="font-size:11px;color:#8b8f9a;margin-top:4px">
+                            快捷键：<b>[</b> 减速 / <b>]</b> 加速
+                        </div>
                     </div>
 
                     <div class="cx-section">
@@ -8111,6 +8146,25 @@
                     if (tag === 'input' || tag === 'textarea'
                         || (t && t.isContentEditable)) return;
                 } catch (err) { /* 忽略 */ }
+
+                // 【v2.61】内置倍速快捷键：`[` 减速 / `]` 加速。
+                // 原来要装 Global Speed 之类的插件才能随手调倍速 —— 现在内置了。
+                // 子帧里按的 → 转发给顶层（播放器和 Speed 状态都在顶层）。
+                if (!e.ctrlKey && !e.altKey && !e.metaKey
+                    && (e.key === '[' || e.key === ']')) {
+                    try { e.preventDefault(); } catch (err) { /* 忽略 */ }
+                    try { e.stopPropagation(); } catch (err) { /* 忽略 */ }
+                    const dir = e.key === ']' ? 1 : -1;
+                    if (Frame.isTop()) {
+                        if (Speed.bumpRate(dir)) {
+                            try { UI._refreshSpeedUI(); } catch (err2) { /* 忽略 */ }
+                            log.info(`倍速 → ${Speed.rate}x（快捷键 ${e.key}）`);
+                        }
+                    } else {
+                        Frame.reportToTop('bump-rate', { dir });
+                    }
+                    return;
+                }
 
                 if (!this._matchHotkey(e)) return;
 
@@ -9460,6 +9514,16 @@
                     UI.notify('子页面请求翻到下一节', 'info');
                     Navigator.next();
                     break;
+                // 【v2.61】子帧里按了倍速快捷键 [ / ] → 顶层来调
+                case 'bump-rate':
+                    try {
+                        const dir = (payload && Number(payload.dir)) || 0;
+                        if (dir && Speed.bumpRate(dir)) {
+                            UI._refreshSpeedUI();
+                            log.info(`倍速 → ${Speed.rate}x（快捷键，来自子帧）`);
+                        }
+                    } catch (e) { /* 忽略 */ }
+                    break;
                 // 子帧点了提交 → 确认弹窗可能挂在顶层文档里，
                 // 顶层必须去找一下，否则弹窗没人点（这就是"确认提交点不了"）
                 case 'confirm-submit':
@@ -9508,7 +9572,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.60.0 已加载`);
+        log.info(`学习通自动化助手 v2.61.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

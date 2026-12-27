@@ -504,6 +504,24 @@ function load(store, cfgOverride) {
         }
     }
 
+    /* ---------- 15. 【v2.61】内置倍速快捷键（bumpRate） ---------- */
+    console.log('\n15. 内置倍速调节 bumpRate（替代 Global Speed 的快捷键）');
+
+    {
+        const { CX, video } = load();
+        CX.VideoModule.video = video;
+        CX.Speed.setRate(1);
+        check('★ bumpRate(+1) 升到下一档', CX.Speed.bumpRate(1) === true && CX.Speed.rate > 1,
+            String(CX.Speed.rate));
+        const r1 = CX.Speed.rate;
+        check('★ bumpRate(-1) 降回来', CX.Speed.bumpRate(-1) === true && CX.Speed.rate < r1,
+            String(CX.Speed.rate));
+        check('★ 8x 仍在上限内', CX.Speed.setRate(8) === true, String(CX.Speed.rate));
+        check('★ 9x 被拒绝', CX.Speed.setRate(9) === false);
+        check('★ 默认预设含 3x / 4x',
+            CX.Speed.RATE_PRESETS.indexOf(3) >= 0 && CX.Speed.RATE_PRESETS.indexOf(4) >= 0);
+    }
+
     /* ---------- 汇总 ---------- */
     console.log('\n' + '='.repeat(58));
     console.log(`通过: ${passed}`);
