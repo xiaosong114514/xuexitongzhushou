@@ -287,6 +287,11 @@ function load() {
             codeOnly.includes('belongs(this._player)'));
         check('★ _switchTo 会清掉 _player',
             /_switchTo\([\s\S]{0,2000}this\._player = null/.test(codeOnly));
+        // 【v2.60】顶层等子帧没动静时广播 eval-page，让子帧重新评估当前页
+        check('★ 子帧处理 eval-page 消息',
+            codeOnly.includes("d.type === 'eval-page'"));
+        check('★ _waitForDelegated 会广播 eval-page',
+            codeOnly.includes("Frame.broadcast('eval-page')"));
     }
 
     /* ---------- 5. 隐藏标签页里的视频判为不可见（v2.45.3） ---------- */

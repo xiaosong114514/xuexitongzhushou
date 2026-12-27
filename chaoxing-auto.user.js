@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.59.0
+// @version      2.60.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -8243,6 +8243,11 @@
                     // 【v2.45.2】全自动开关持久化：翻下一节通常整页刷新，
                     // 内存里的开关会丢 —— 用户睡一觉起来发现「没在播」就是这个。
                     try { Store.set('autoOn', true); } catch (e) { /* 忽略 */ }
+                    // 【v2.60】喊子帧重新看一眼当前页。
+                    // 页面加载时子帧已经跑过 autoDetectOnce（那时还没点全自动），
+                    // 之后点全自动如果不重跑，已交卷的结果页就没人翻 —— 顶层
+                    // 只能 'delegated' 干等 10 分钟。
+                    try { Frame.broadcast('eval-page'); } catch (e) { /* 忽略 */ }
                     try {
                         await Orchestrator.runAuto();
                     } finally {
@@ -9201,12 +9206,21 @@
             );
             const start = Date.now();
             let lastLog = 0;
+            let lastPoke = 0;
 
             while (!Abort.isOn) {
                 if (location.href !== startUrl) return 'navigated';
                 // 切换到本章另一个任务点了 → 内容变了，重新评估当前页
                 if (Navigator.epoch !== startEpoch) return 'switched';
                 if (Date.now() - start > limitMs) return 'timeout';
+
+                // 【v2.60】子帧半天没动静 → 广播喊一声，让它们重新评估当前页。
+                // 典型场景：页面加载时子帧的 autoDetectOnce 已经跑过（当时还没点全自动），
+                // 之后点全自动 → 顶层 'delegated' 干等 10 分钟 → 结果页永远不翻页。
+                if (Date.now() - start > 4000 && Date.now() - lastPoke > 15000) {
+                    lastPoke = Date.now();
+                    try { Frame.broadcast('eval-page'); } catch (e) { /* 忽略 */ }
+                }
 
                 if (Date.now() - lastLog > 20000) {
                     lastLog = Date.now();
@@ -9494,7 +9508,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.59.0 已加载`);
+        log.info(`学习通自动化助手 v2.60.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
@@ -9600,6 +9614,27 @@
                     const on = !!(d.payload && d.payload.on);
                     CFG.behavior.highAccuracy = on;
                     log.info(`高正确率模式已${on ? '开启' : '关闭'}（来自面板）`);
+
+                } else if (d.type === 'eval-page') {
+                    // 【v2.60】顶层在 _waitForDelegated 里等子帧没动静时发来的"喊一声"。
+                    // 典型场景：页面加载时子帧的 autoDetectOnce 已经跑过一次
+                    //（当时用户还没点全自动），之后点全自动 → 顶层 'delegated'
+                    // 干等 10 分钟 → 结果页永远不翻页。
+                    (async () => {
+                        try {
+                            const done = await Orchestrator.handleCurrentPage();
+                            if (done === 'result') {
+                                log.info('子帧：当前是已交卷的结果页 —— 请顶层翻到下一节');
+                                Frame.reportToTop('request-next', { from: 'eval-page' });
+                            } else if (done === 'quiz') {
+                                await Orchestrator.afterQuizDone();
+                            } else if (done === 'video') {
+                                log.info('子帧：开始播放视频');
+                            }
+                        } catch (e) {
+                            log.debug('eval-page 出错:', e && e.message);
+                        }
+                    })();
 
                 } else if (d.type === 'stop') {
                     // 【关键】停止指令必须传到 iframe ——

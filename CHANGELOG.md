@@ -2307,3 +2307,32 @@ GitHub raw 上的 header 是 `2.54\.0.install`。
 **验证**：`verify-video` 的「任务点没完成不许翻页」改成「交给闸门判断」。
 全量 38 套件 1113 项，全绿。
 ---
+
+### 69. 点全自动后子帧不再评估当前页 → 结果页干等 10 分钟不翻页（v2.60.0）
+
+**现场（15:40:44）**：
+
+```
+[15:40:44] 启动全自动模式
+[15:40:44] 本帧没有可处理的活，但检测到同源子帧 —— 交给子帧
+[15:40:44] 等待子帧处理完成…
+[15:40:50] 等待子帧处理完成…
+```
+
+页面是「已交卷的批阅结果」（我的答案 A 25 分 / 判断题 对 25 分）。
+
+**根因**：`autoDetectOnce()` 只在 boot 时跑一次 `handleCurrentPage()`。
+页面加载时（用户还没点全自动）子帧已经判过一次「结果页」——只 `reportToTop`
+了个 quiz-done 就完事；之后点「全自动」→ 顶层 `handleCurrentPage()` 返回
+'delegated' → `_waitForDelegated()` 干等 10 分钟，**没人再让子帧看一眼**。
+
+**修法**：
+- 顶层进 `_waitForDelegated()` 等待时，4 秒后开始、每 15 秒一次
+  `Frame.broadcast('eval-page')`；点「全自动」时也立刻广播一次
+- 子帧新增 `eval-page` 消息处理：`handleCurrentPage()` →
+  'result' 就 `reportToTop('request-next')`，'quiz' 走 `afterQuizDone()`，
+  'video' 记日志
+
+**验证**：`verify-nexttab` 加 2 项。全量 38 套件 1115 项，全绿。
+`MISTAKES.md` 补了 2.4 条。
+---
