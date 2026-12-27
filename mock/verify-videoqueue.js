@@ -334,7 +334,10 @@ function load(opts) {
         check('★ 有 _videoQueue', codeOnly.includes('_videoQueue()'));
         check('★ 有 _doneVids 标记', codeOnly.includes('_doneVids'));
         check('★ _pickActiveVideo 黏住当前视频',
-            /queue\.indexOf\(cur\) >= 0 && !this\._isDoneV\(cur\)/.test(codeOnly));
+            /curIdx >= 0 && !this\._isDoneV\(cur\)/.test(codeOnly));
+        // 【v2.62】换元素后按 _curQueueIdx 继续往后（不回到第一个）
+        check('★ 换元素后按 _curQueueIdx 继续往后',
+            codeOnly.includes('_curQueueIdx'));
         check('★ _maybeSwitchVideo 当前能播就不换',
             /curInQueue && !curDone && !allowStuck\) return false/.test(codeOnly));
         check('★ 只向后找（i = idx + 1）',

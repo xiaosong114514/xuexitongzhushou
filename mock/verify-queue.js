@@ -339,6 +339,26 @@ function load(opts) {
             VM._pickActiveVideo() === null);
     }
 
+    /* ---------- 6.7 ★ 换元素后仍按队列顺序往后（v2.62） ---------- */
+    console.log('\n6.7 ★ 当前视频元素被重建后，仍按队列顺序往后走');
+
+    {
+        const a = makeVideo({ id: 'A', duration: 2800, currentTime: 300 });
+        const b = makeVideo({ id: 'B', duration: 2800, currentTime: 310 });
+        const b2 = makeVideo({ id: 'B2', duration: 2800, currentTime: 0 });
+        const { CX } = load({ ownVideos: [], childVideos: [[a, b, b2]], isTop: true });
+        const VM = CX.VideoModule;
+
+        VM.video = b;
+        check('当前视频在队列里 → 返回它自己', VM._pickActiveVideo() === b);
+
+        // 平台重建了 b 的 <video>：旧的脱离文档，新元素 b2 在同一位置
+        b.isConnected = false;
+        const picked = VM._pickActiveVideo();
+        check('★ 换元素后继续往后（b2），不回第一个 a',
+            picked === b2, picked && picked.id);
+    }
+
     /* ---------- 7. 源码层面 ---------- */
     console.log('\n6. 源码层面确认');
 

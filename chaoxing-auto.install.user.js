@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.61.0.install
+// @version      2.62.0.install
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -5727,6 +5727,8 @@
                 }
 
                 const curInQueue = queue.indexOf(cur) >= 0 && !this._isDetached(cur);
+                // 【v2.62】记住当前档位（换元素后按这个位置继续往后，不回头）
+                if (curInQueue) this._curQueueIdx = queue.indexOf(cur);
                 const curDone = this._isDoneV(cur);
 
                 // 当前还能播 → 不换（这是"别横跳"的核心）
@@ -5741,10 +5743,17 @@
                     if (!this._isDoneV(queue[i])) { next = queue[i]; break; }
                 }
 
-                // 当前已不可用（被移除）时，允许从头找一个没播完的
+                // 当前已不可用（被移除）时，从上一次的位置往后找
+                // 【v2.62】不能从 queue[0] 开始 —— 那就是「回到第一个视频」。
                 if (!next && !curInQueue) {
-                    for (const v of queue) {
-                        if (!this._isDoneV(v)) { next = v; break; }
+                    const base = Math.max(0, Number(this._curQueueIdx) || 0);
+                    for (let i = base; i < queue.length; i++) {
+                        if (!this._isDoneV(queue[i])) { next = queue[i]; break; }
+                    }
+                    if (!next) {
+                        for (let i = 0; i < Math.min(base, queue.length); i++) {
+                            if (!this._isDoneV(queue[i])) { next = queue[i]; break; }
+                        }
                     }
                 }
 
@@ -6564,15 +6573,34 @@
 
             const cur = this.video;
 
+            // 【v2.62】记下"当前拍到队列第几个"，换元素/元素被平台重建后靠它继续
+            // 往后走 —— 不能从 queue[0] 重新找，否则会回到前面那个没播完的视频
+            // （用户反复报的「队列来回跳 / 不按队列播放」）。
+            const curIdx = cur ? queue.indexOf(cur) : -1;
+            if (curIdx >= 0) this._curQueueIdx = curIdx;
+
             // 【v2.37 关键】它还在队列里、还没播完 → 就【死盯它】。
             // 绝不因为"别的视频正在播"就换过去 —— 那正是来回横跳的来源。
-            if (cur && queue.indexOf(cur) >= 0 && !this._isDoneV(cur)) {
+            if (cur && curIdx >= 0 && !this._isDoneV(cur)) {
                 return cur;
             }
 
-            // 否则按队列顺序找第一个没播完的（= 从上到下）
-            for (const v of queue) {
-                if (!this._isDoneV(v)) return v;
+            // 从当前位置往后找未播完的（换元素时 cur 不在队列里 → 用上次的档位）
+            const start = (curIdx >= 0)
+                ? curIdx + 1
+                : Math.max(0, Number(this._curQueueIdx) || 0);
+            for (let i = start; i < queue.length; i++) {
+                if (!this._isDoneV(queue[i])) {
+                    this._curQueueIdx = i;
+                    return queue[i];
+                }
+            }
+            // 后面确实没有了 → 才回头找前面剩下的
+            for (let i = 0; i < Math.min(start, queue.length); i++) {
+                if (!this._isDoneV(queue[i])) {
+                    this._curQueueIdx = i;
+                    return queue[i];
+                }
             }
 
             // 本页全播完了 → 返回最后一个（调用方会走翻页流程）
@@ -6601,6 +6629,11 @@
             // 【v2.58】换视频必须丢掉旧的 videojs 播放器实例 ——
             // 否则恢复播放的指令会发到【上一个视频】的播放器上。
             this._player = null;
+            // 【v2.62】同步"当前档位"（后面换元素/继续往后找时靠它）
+            try {
+                const qi = this._videoQueue().indexOf(v);
+                if (qi >= 0) this._curQueueIdx = qi;
+            } catch (e) { /* 忽略 */ }
             this._lastTime = 0;
             this._stuckCount = 0;
             this._resumeAttempts = 0;
@@ -10228,7 +10261,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.61.0 已加载`);
+        log.info(`学习通自动化助手 v2.62.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 
