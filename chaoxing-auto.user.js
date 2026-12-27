@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通自动化助手（DeepSeek 驱动 · 视频 + 测验）
 // @namespace    local.chaoxing.auto
-// @version      2.62.0
+// @version      2.63.0
 // @updateURL    https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @downloadURL  https://raw.githubusercontent.com/xiaosong114514/xuexitongzhushou/main/chaoxing-auto.install.user.js
 // @description  自动完成学习通视频任务点、AI 答题、自动翻页。支持 iframe 嵌套页面，选择器配置驱动。
@@ -8825,11 +8825,22 @@
             const tabs = this._findTaskTabs();
             if (tabs.length < 2) return false;
 
-            const videoTab = tabs.find(t => /视频|音频/.test(t.kind));
-            if (!videoTab) return false;
-
             const active = tabs.find(t => this._isTabActive(t));
-            if (active && active.num === videoTab.num) return false;   // 已经在视频标签上
+
+            // 【v2.63】当前已经在「视频/音频」任务点上 → 不要再切。
+            // 一章有两个「视频学习」标签时，原来 videoTab 取的是第一个 →
+            // 从 tab2 切回 tab1、tab1 又切 tab2 …… 来回切换
+            //（用户报的「像这种条件下还是多个视频来回切换」）。
+            if (active && /视频|音频/.test(active.kind)) return false;
+
+            const vidTabs = tabs.filter(t => /视频|音频/.test(t.kind));
+            if (!vidTabs.length) return false;
+            let videoTab = vidTabs[0];
+            if (active) {
+                const ai = tabs.indexOf(active);
+                const after = vidTabs.find(t => tabs.indexOf(t) > ai);
+                if (after) videoTab = after;
+            }
 
             // 防抖：8 秒内不重复切同一个标签
             const now = Date.now();
@@ -9605,7 +9616,7 @@
 
     async function boot() {
         const inTop = Frame.isTop();
-        log.info(`学习通自动化助手 v2.62.0 已加载`);
+        log.info(`学习通自动化助手 v2.63.0 已加载`);
         log.info(`层级: ${inTop ? '顶层文档' : 'iframe 内'}`);
         log.info(`当前页面: ${location.href}`);
 

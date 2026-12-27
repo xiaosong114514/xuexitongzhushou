@@ -2392,3 +2392,24 @@ v2.57 的"播完又回头"是同一类问题的第三次。
 `verify-videoqueue` 的源码断言同步改。
 全量 38 套件 1123 项，全绿。
 ---
+
+### 72. 一章两个「视频学习」标签 → 标签来回切（v2.63.0）
+
+**用户反馈**：没有生效，在「1 视频学习 / 2 视频学习」这种条件下还是会多个视频来回切换。
+
+**根因**：`_taskPointGate()` 里任务点未完成时：
+`_gotoNextTaskTab()` 被 v2.53 的守卫拦住（当前是视频标签且视频没播完）→
+接着 `_gotoVideoTaskTab()` 又去**取第一个视频标签**：
+
+```js
+const videoTab = tabs.find(t => /视频|音频/.test(t.kind));   // ← 总是 tab1
+if (active && active.num === videoTab.num) return false;     // tab2 ≠ tab1 → 切
+```
+
+于是在 tab2 → 切回 tab1 → tab1 播完 / 又被切到 tab2 → 再被切回 tab1 …… 来回跳。
+
+**修法**：`_gotoVideoTaskTab()` 里**只要当前已经在任何视频/音频标签上就直接返回 false**；
+另外选目标视频标签时优先选「排在当前标签后面的那个」，没有才选第一个。
+
+**验证**：`verify-nexttab` 加 1 项源码断言。全量 38 套件 1124 项，全绿。
+---

@@ -239,6 +239,9 @@ function load() {
             codeOnly.includes("aria-selected"));
         check('★ 有 _gotoVideoTaskTab（任务点未完成时切回视频标签）',
             codeOnly.includes('_gotoVideoTaskTab('));
+        // 【v2.63】已经在视频标签上时不要再切回「第一个视频标签」（两个视频标签会来回切）
+        check('★ _gotoVideoTaskTab 在视频标签上时直接返回 false',
+            /_gotoVideoTaskTab[\s\S]{0,700}active && \/视频\|音频\/\.test\(active\.kind\)\) return false/.test(codeOnly));
         check('★ 闸门里会切回视频任务点',
             /_gotoVideoTaskTab\(\)[\s\S]{0,200}return 'switched'/.test(codeOnly));
         check('★ _isVisibleVideo 认 visibility:hidden',
